@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
-  import { isPreviewDevServer, preview, previewAddress, type OpenPreviewTab } from "$lib/preview.svelte";
+  import { devPageURL, isPreviewDevServer, preview, previewAddress, type OpenPreviewTab, type PreviewRequest } from "$lib/preview.svelte";
   import { store } from "$lib/store.svelte";
-  import { devUrlGroups, devUrlLabel } from "$lib/devurl";
+  import { devUrlGroups, devUrlLabel, previewServerOrigin, type DevGroup } from "$lib/devurl";
   import { previewPlace, readPlaces, resolvePlace, savePlaces, type PreviewPlace, type PreviewPlaces } from "$lib/previewplaces";
   import Button from "../Button.svelte";
   import Icon from "../Icon.svelte";
@@ -45,6 +45,37 @@
   const groups = $derived(devUrlGroups(session?.devUrls ?? [], session?.apps ?? []));
   const servers = $derived(groups.flatMap(group => group.urls));
   let pages = $state<Record<number, SessionPreview | ExternalPreview>>({});
+  // Remember the owner of every local tab, including prepared pages that
+  // have never been visited. A user navigation creates a new request.
+  const serverGroups = new WeakMap<PreviewRequest, DevGroup>();
+  $effect(() => {
+    for (const tab of preview.tabs) {
+      const request = tab.request;
+      if (request.external) continue;
+      const previous = serverGroups.get(request);
+      const group = previous ? groups.find(g => g.name === previous.name)
+        : groups.find(g => isPreviewDevServer(request.url, g.urls));
+      // Unattributed stack URLs can return on the same origin only.
+      const canMove = group?.name || !session?.apps?.length;
+      const origin = group && previewServerOrigin(request.url, group, canMove ? previous : undefined);
+      if (!group || !origin) {
+        tab.serverMissing = !!previous;
+        continue;
+      }
+      serverGroups.set(request, { ...group, urls: [...group.urls] });
+      const old = new URL(request.url).origin;
+      untrack(() => {
+        if (old !== origin) {
+          request.url = devPageURL(request.url, origin);
+          tab.currentURL = devPageURL(tab.currentURL, origin);
+          tab.backStack = tab.backStack.map(url => new URL(url).origin === old ? devPageURL(url, origin) : url);
+          tab.favicon = undefined;
+        }
+        if (tab.serverMissing || old !== origin) pages[tab.id]?.navigatePage(tab.currentURL);
+        tab.serverMissing = false;
+      });
+    }
+  });
   const page = $derived(current ? pages[current.id] : undefined);
   const dimensions = $derived(page && "viewportSize" in page ? page.viewportSize() : { width: pageWidth, height: pageHeight });
   const target = $derived(toolsOpen && page && "debugTarget" in page ? page.debugTarget() : undefined);

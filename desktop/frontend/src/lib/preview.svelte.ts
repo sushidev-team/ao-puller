@@ -201,6 +201,7 @@ export interface OpenPreviewTab {
   currentURL: string;
   backStack: string[];
   canGoBackInFrame: boolean;
+  serverMissing: boolean;
   visited: boolean;
 }
 
@@ -216,7 +217,7 @@ class PreviewStore {
   private tab(sessionId: string, page: PreviewTab): OpenPreviewTab {
     return {
       id: ++this.nextId, request: request(sessionId, page), title: page.title,
-      documentTitle: "", currentURL: page.url, backStack: [], canGoBackInFrame: false, visited: false,
+      documentTitle: "", currentURL: page.url, backStack: [], canGoBackInFrame: false, serverMissing: false, visited: false,
     };
   }
 

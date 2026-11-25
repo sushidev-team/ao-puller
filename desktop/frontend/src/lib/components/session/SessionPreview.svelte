@@ -168,9 +168,14 @@
   let load = $state({ route: "" });
   let openGeneration = 0;
 
+  function retryPage() {
+    if (tab?.serverMissing) void store.refresh();
+    else load = { route: load.route };
+  }
+
   export function reloadPage() {
-    if (!src) return;
-    navigatePage(tab?.currentURL ?? "");
+    if (tab?.serverMissing) retryPage();
+    else navigatePage(tab?.currentURL ?? "");
   }
 
   export function navigatePage(route: string) {
@@ -331,7 +336,7 @@
   // Remove it when a previously advertised session or stack origin disappears.
   let observedRequest: PreviewRequest | null = null;
   $effect(() => {
-    const request = req;
+    const request = inlinePage;
     if (!request) { observedRequest = null; return; }
     const urls = [...(session?.devUrls ?? []), ...(session?.apps ?? []).flatMap(app => app.devUrls ?? [])];
     if (urls.some(raw => {
@@ -377,6 +382,10 @@
     clearExitHint();
     stalled = false;
     if (!request) return;
+    if (tab?.serverMissing) {
+      error = "Waiting for this session’s dev server to return.";
+      return;
+    }
     if (replay && !route) awaitProgress();
     const generation = ++openGeneration;
     PreviewService.Open(request.sessionId, restoring ? finalRoute : route || request.url).then(
@@ -958,7 +967,7 @@
              WebKit has no outer scroll offset to apply when targeting a click. -->
         <div class="absolute inset-0 grid place-items-center bg-canvas grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] {src && !error ? 'overflow-clip' : 'overflow-auto'}">
           {#if error}
-            <p class="text-sm text-bad" role="alert">{error} <Button size="xs" onclick={() => load = { route: load.route }}>Retry</Button></p>
+            <p class="text-sm text-bad" role="alert">{error} <Button size="xs" onclick={retryPage}>Retry</Button></p>
           {:else if src}
             <iframe bind:this={frame} {src} onload={frameLoaded} title="Preview of {devUrlLabel(req.url)}" class="col-start-1 row-start-1 max-w-none border-0 bg-white" style={layout.style} sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
             {#if picking && commentAvailable}
@@ -1054,7 +1063,7 @@
           {/if}
           {#if tab}
             <div role="group" aria-label="Page actions" class="ml-0.5 flex items-center border-l border-edge pl-1">
-              <Button icon size="sm" disabled={!src} aria-label="Reload" aria-keyshortcuts="Meta+r" title="Reload page · ⌘R" onclick={reloadPage}><Icon name="refresh-cw" size={15} /></Button>
+              <Button icon size="sm" aria-label="Reload" aria-keyshortcuts="Meta+r" title="Reload page · ⌘R" onclick={reloadPage}><Icon name="refresh-cw" size={15} /></Button>
               <Button icon size="sm" aria-label="Open in external browser" title="Open in external browser" onclick={() => store.openURL(tab!.currentURL)}><Icon name="external-link" size={15} /></Button>
             </div>
           {/if}

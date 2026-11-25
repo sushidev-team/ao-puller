@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { devUrlLabel } from "./devurl";
+import { devUrlLabel, previewServerOrigin } from "./devurl";
 
 describe("devUrlLabel", () => {
   it("drops the scheme and a trailing slash", () => {
@@ -32,4 +32,13 @@ describe("forwardedPageURL", () => {
     expect(forwardedPageURL("http://localhost:8000/", [])).toBeUndefined();
     expect(forwardedPageURL("nonsense", forwards)).toBeUndefined();
   });
+});
+
+it("waits for an identifiable port change when a sidecar shares the app hostname", () => {
+  const web = "http://localhost:20006", bundler = "http://localhost:5173", next = "http://localhost:20016";
+  const group = (...urls: string[]) => ({ name: "web", label: "Web", urls });
+  const previous = group(web, bundler);
+  expect(previewServerOrigin(web, group(bundler), previous)).toBeUndefined();
+  expect(previewServerOrigin(web, group(next, "http://localhost:5174"), previous)).toBeUndefined();
+  expect(previewServerOrigin(web, group(bundler, next), previous)).toBe(next);
 });

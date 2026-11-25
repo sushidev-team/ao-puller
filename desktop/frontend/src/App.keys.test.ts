@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, cleanup, fireEvent, waitFor, screen } from "@testing-library/svelte";
+import { render, cleanup, fireEvent, waitFor, screen, within } from "@testing-library/svelte";
 import { flushSync, tick } from "svelte";
+import { PreviewService } from "@bindings/desktop";
 
 // One Proxy per service: anything a test does not name answers null, as an old daemon's field would.
 const stop = vi.hoisted(() => vi.fn());
@@ -432,6 +433,64 @@ describe("in a session", () => {
     } finally {
       preview.close();
     }
+  });
+  it("reconnects preview tabs to their stack app and retries the active route with ⌘R", async () => {
+    const root = "http://localhost:20006", moved = "http://localhost:20016", api = "http://localhost:20007";
+    const session = (web: string[], backend: string[]) => plain(A, {
+      apps: [{ name: "web", devUrls: web }, { name: "api", devUrls: backend }],
+    });
+    const open = vi.spyOn(PreviewService, "Open").mockResolvedValue("about:blank");
+    await mount([session([root], [api])]);
+    try {
+      preview.open(A, root + "/start");
+      flushSync();
+      preview.visit(preview.tabs[0], root + "/advertising?q=summer#offers");
+      preview.open(A, root + "/settings");
+      flushSync();
+      open.mockClear();
+      // Another stack member can acquire the old port before web comes back.
+      store.sessions = [session([], [root])] as never;
+      const dialog = within(screen.getByRole("dialog", { name: "Preview" }));
+      expect(await dialog.findByRole("alert")).toHaveTextContent("Waiting for this session’s dev server");
+      expect(document.querySelector("[data-session-preview] iframe")).toBeNull();
+      expect(open).not.toHaveBeenCalled();
+
+      store.sessions = [session([moved], [root])] as never;
+      await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+      expect(open).toHaveBeenCalledWith(A, moved + "/advertising?q=summer#offers");
+      expect(open).toHaveBeenCalledWith(A, moved + "/settings");
+      expect(preview.tabs[0].backStack).toEqual([moved + "/start"]);
+      expect(preview.tabs[0].currentURL).toBe(moved + "/advertising?q=summer#offers");
+
+      chord("preview-previous");
+      open.mockClear().mockRejectedValueOnce(new Error("Still starting"));
+      chord("reload");
+      await screen.findByText("Error: Still starting");
+      chord("reload");
+      await waitFor(() => expect(screen.queryByText("Error: Still starting")).toBeNull());
+      expect(open.mock.calls).toEqual(Array(2).fill([A, moved + "/advertising?q=summer#offers"]));
+    } finally { preview.close(); open.mockRestore(); }
+  });
+  it("uses ⌘R on a disconnected tab to discover a server back on its original port", async () => {
+    const root = "http://localhost:20006";
+    const running = plain(A, { devUrls: [root] });
+    await mount([running]);
+    const open = vi.spyOn(PreviewService, "Open").mockResolvedValue("about:blank");
+    const refresh = vi.spyOn(store, "refresh").mockImplementation(async () => { store.sessions = [running] as never; });
+    try {
+      preview.open(A, root + "/start");
+      flushSync();
+      preview.visit(preview.tabs[0], root + "/advertising");
+      store.sessions = [plain(A)] as never;
+      flushSync();
+      const dialog = within(screen.getByRole("dialog", { name: "Preview" }));
+      expect(dialog.getByRole("alert")).toHaveTextContent("Waiting for this session’s dev server");
+      open.mockClear();
+      chord("reload");
+      await waitFor(() => expect(open).toHaveBeenCalledExactlyOnceWith(A, root + "/advertising"));
+      expect(refresh).toHaveBeenCalledOnce();
+      expect(dialog.queryByRole("alert")).toBeNull();
+    } finally { preview.close(); refresh.mockRestore(); open.mockRestore(); }
   });
   it("keeps bookmarks and recent pages per project across preview sessions", async () => {
     const root = "http://localhost:5173", moved = "http://localhost:20006";

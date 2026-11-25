@@ -29,7 +29,7 @@ export function devUrlLabel(url: string): string {
 export const MAX_URL_CHIPS = 2;
 
 type DevApp = { name: string; label?: string; ports?: number[] | null; devUrls?: string[] | null };
-type DevGroup = { name: string; label: string; urls: string[] };
+export type DevGroup = { name: string; label: string; urls: string[] };
 
 /** Stack snapshots carry addresses by app. Older daemons carry only the
  * ranked session list and each member's lease, which can identify a local port. */
@@ -52,6 +52,23 @@ export function devUrlGroups(urls: string[], apps: DevApp[]): DevGroup[] {
     (group ?? other).urls.push(url);
   }
   return [...groups, other].filter((group) => group.urls.length);
+}
+
+/** Follow a port change only within the original app and site. A bundler
+ * that was already present is not a replacement for a stopped app server. */
+export function previewServerOrigin(url: string, group: DevGroup, previous?: DevGroup): string | undefined {
+  const origin = new URL(url).origin;
+  const origins = (urls: string[]) => urls.flatMap(raw => {
+    try { return [new URL(raw).origin]; } catch { return []; }
+  });
+  const live = new Set(origins(group.urls));
+  if (live.has(origin)) return origin;
+  if (!previous) return;
+  const site = loginSite(url);
+  const siblings = origins(previous.urls).filter(o => o !== origin && loginSite(o) === site);
+  if (siblings.some(o => !live.has(o))) return;
+  const candidates = [...live].filter(o => loginSite(o) === site && !siblings.includes(o));
+  if (candidates.length === 1) return candidates[0];
 }
 
 type DevForward = { url: string; from: string };
