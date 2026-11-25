@@ -22,6 +22,8 @@
     glyphCls = "",
     icon,
     active = false,
+    expanded,
+    ontoggle,
     dim = false,
     title,
     onclick,
@@ -40,6 +42,8 @@
     /** Drawn icon in the same leading column, replacing the text glyph. */
     icon?: Snippet;
     active?: boolean;
+    expanded?: boolean;
+    ontoggle?: () => void;
     /** Quieten the label (a project whose polls are off), never the whole row. */
     dim?: boolean;
     title?: string;
@@ -68,15 +72,29 @@
 </script>
 
 <div class={rowCls} {title}>
+  {#if ontoggle}
+    <button
+      class="flex h-full shrink-0 cursor-pointer items-center rounded-md pl-2 pr-1 {glyphCls}"
+      aria-label={`${expanded ? "Collapse" : "Expand"} ${label}`}
+      title={expanded ? "Collapse stack" : "Expand stack"}
+      aria-expanded={expanded}
+      data-drag-ignore
+      onclick={ontoggle}
+    >
+      {@render icon?.()}
+    </button>
+  {/if}
   <button
-    class="flex h-full min-w-0 grow cursor-pointer items-center gap-2 rounded-md px-2 text-left"
+    class="flex h-full min-w-0 grow cursor-pointer items-center gap-2 rounded-md pr-2 text-left {ontoggle ? 'pl-1' : 'pl-2'}"
     aria-current={active ? "true" : undefined}
     {onclick}
     {onkeydown}
   >
-    <span class="flex w-3.5 shrink-0 items-center justify-center text-sm {glyphCls}" aria-hidden="true">
-      {#if icon}{@render icon()}{:else}<GlyphIcon {glyph} />{/if}
-    </span>
+    {#if !ontoggle}
+      <span class="flex w-3.5 shrink-0 items-center justify-center text-sm {glyphCls}" aria-hidden="true">
+        {#if icon}{@render icon()}{:else}<GlyphIcon {glyph} />{/if}
+      </span>
+    {/if}
     <span class="truncate" class:font-medium={active} class:text-faint={dim && !active}>{#if labelContent}{@render labelContent()}{:else}{label}{/if}</span>
     {#if count !== undefined}
       <span class="num ml-auto shrink-0 text-sm text-faint">{count}</span>

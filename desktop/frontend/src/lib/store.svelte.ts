@@ -4,6 +4,7 @@
 // call `store.kill(id)` — they never touch the bindings directly.
 
 import { Events } from "@wailsio/runtime";
+import { SvelteMap } from "svelte/reactivity";
 import { sandboxLogin } from "$lib/sandboxlogin.svelte";
 import { DaemonService, ConfigService, TermService, TalkService, type ProjectLayoutDTO, type StackFolderAppDTO } from "@bindings/desktop";
 import type {
@@ -129,6 +130,9 @@ class Store {
   // because an empty group is renderable and must not need a second read to
   // appear.
   groups = $state<GroupInfo[]>([]);
+  private savedDisclosures = $derived(new Map(this.groups.map(g => [g.name, !!g.collapsed])));
+  private pendingDisclosures = new SvelteMap<string, { collapsed: boolean }>();
+  private sidebarSave = Promise.resolve();
   status = $state<StatusData | null>(null);
   flash = $state<Flash>(null);
 
@@ -438,8 +442,32 @@ class Store {
   removeGroup(name: string) {
     return this.act(() => ConfigService.RemoveGroup(name), "group removed");
   }
+  groupCollapsed(name: string) {
+    return this.pendingDisclosures.get(name)?.collapsed ?? this.savedDisclosures.get(name) ?? false;
+  }
+
+  // Both bindings read and rewrite the same config. Keep sidebar writes in click order.
+  private saveSidebar(write: () => Promise<void>) {
+    const saved = this.sidebarSave.then(write);
+    this.sidebarSave = saved.catch(() => {});
+    return saved;
+  }
+
   setGroupCollapsed(name: string, collapsed: boolean) {
-    return this.quiet(() => ConfigService.SetGroupCollapsed(name, collapsed));
+    const choice = { collapsed };
+    this.pendingDisclosures.set(name, choice);
+    return this.saveSidebar(async () => {
+      if (this.pendingDisclosures.get(name) !== choice) return;
+      try {
+        await ConfigService.SetGroupCollapsed(name, collapsed);
+        this.groups = this.groups.map(g => g.name === name ? { ...g, collapsed } : g);
+      } catch (err) {
+        this.setFlash(String(err), "bad");
+        await this.refresh();
+      } finally {
+        if (this.pendingDisclosures.get(name) === choice) this.pendingDisclosures.delete(name);
+      }
+    });
   }
   /** Creates an empty stack; resolves to its id (undefined on failure). */
   createStack(label: string) {
@@ -480,7 +508,13 @@ class Store {
   }
   /** Applies a whole arrangement (group order + every project's group and place). */
   setProjectLayout(layout: ProjectLayoutDTO) {
-    return this.quiet(() => ConfigService.SetProjectLayout(layout));
+    return this.saveSidebar(async () => {
+      // A drag may have started before a disclosure save finished.
+      const groups = (layout.groups ?? []).map(g => ({
+        ...g, collapsed: this.savedDisclosures.get(g.name) ?? g.collapsed,
+      }));
+      await this.quiet(() => ConfigService.SetProjectLayout({ ...layout, groups }));
+    });
   }
 
   answer(session: string, text: string) {

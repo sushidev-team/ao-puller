@@ -72,6 +72,22 @@
   const rows = $derived(pending ?? buildRows(store.projects, store.groups));
   const members = $derived(stackMembers(store.projects));
   const stacks = $derived(store.projects.filter(isStack));
+  const stackDisclosureKey = "lola.sidebar.collapsed-stacks";
+  function readCollapsedStacks(): string[] {
+    try {
+      const saved = JSON.parse(localStorage.getItem(stackDisclosureKey) ?? "[]");
+      return Array.isArray(saved) ? saved.filter(name => typeof name === "string") : [];
+    } catch { return []; }
+  }
+  let collapsedStacks = $state(readCollapsedStacks());
+
+  function toggleStack(name: string) {
+    if (suppressClick) return;
+    collapsedStacks = collapsedStacks.includes(name)
+      ? collapsedStacks.filter(stack => stack !== name)
+      : [...collapsedStacks, name];
+    try { localStorage.setItem(stackDisclosureKey, JSON.stringify(collapsedStacks)); } catch { /* Keep the live choice. */ }
+  }
 
   // Stacks use a drawn layers icon below, sharing the repository dots' poll
   // colours. Folders carry a disclosure chevron and poll nothing.
@@ -597,9 +613,9 @@
       data-stack-head={p.name}
       class:bg-accent-fill={target?.kind === "stack" && target.stack === p.name}
     >
-      {@render projectRow(p, group, index)}
+      {@render projectRow(p, group, index, !collapsedStacks.includes(p.name))}
     </div>
-    {#if ms.length > 0 || drag?.kind === "project"}
+    {#if !collapsedStacks.includes(p.name) && (ms.length > 0 || drag?.kind === "project")}
       <ul class="pl-3" data-stack-members={p.name}>
         {#each ms as m (m.name)}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -632,7 +648,7 @@
   {/if}
 {/snippet}
 
-{#snippet projectRow(p: ProjectInfo, group: string, index: number)}
+{#snippet projectRow(p: ProjectInfo, group: string, index: number, expanded?: boolean)}
   {@const stack = memberOf(store.projects, p.name)}
   {@const d = pollDot(p, stack)}
   {@const match = searchMatch(query, displayName(p), p.repo, p.path)}
@@ -643,6 +659,8 @@
     glyphCls={d.cls}
     dim={d.faint}
     {active}
+    {expanded}
+    ontoggle={expanded !== undefined ? () => toggleStack(p.name) : undefined}
     title={stack ? d.hint : p.lastError
       ? `poll error: ${p.lastError}`
       : nav.gitMode ? "Open in Git" : "Show this project's sessions (⌘-click to add more)"}
@@ -789,7 +807,7 @@
             </li>
           {:else}
             {@const g = row.group}
-            {@const collapsed = !!g.collapsed}
+            {@const collapsed = store.groupCollapsed(g.name)}
             <li data-toprow data-group={g.name}>
               <SidebarGroupRow
                 label={g.label || g.name}

@@ -93,6 +93,7 @@ function fakeProject(over: Partial<ProjectInfo> = {}): ProjectInfo {
 describe("SidebarProjects", () => {
   beforeEach(() => {
     cleanup();
+    localStorage.removeItem("lola.sidebar.collapsed-stacks");
     vi.clearAllMocks();
     AddGroup.mockResolvedValue("clients");
     RemoveGroup.mockResolvedValue(undefined);
@@ -223,10 +224,46 @@ describe("SidebarProjects", () => {
     expect(screen.getByRole("button", { name: "Clients 0" })).toBeInTheDocument();
   });
 
-  it("persists a collapse toggle", async () => {
+  it("toggles immediately through a stale snapshot and saves rapid clicks in order", async () => {
+    let finish!: () => void;
+    SetGroupCollapsed.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
     render(SidebarProjects);
-    await fireEvent.click(screen.getByRole("button", { name: "Clients 1" }));
-    expect(SetGroupCollapsed).toHaveBeenCalledWith("clients", true);
+    const header = screen.getByRole("button", { name: "Clients 1" });
+    await fireEvent.click(header);
+    store.groups = [{ name: "clients", label: "Clients", position: 1, collapsed: false }];
+    await tick();
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "okane" })).toBeNull();
+    await fireEvent.click(header);
+    expect(header).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "okane" })).toBeInTheDocument();
+    expect(SetGroupCollapsed).toHaveBeenCalledExactlyOnceWith("clients", true);
+    finish();
+    await waitFor(() => expect(SetGroupCollapsed).toHaveBeenLastCalledWith("clients", false));
+    expect(header).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("restores the group and reports a failed disclosure save", async () => {
+    SetGroupCollapsed.mockRejectedValueOnce(new Error("Could not save config"));
+    render(SidebarProjects);
+    const header = screen.getByRole("button", { name: "Clients 1" });
+    await fireEvent.click(header);
+    await waitFor(() => expect(header).toHaveAttribute("aria-expanded", "true"));
+    expect(store.flash?.text).toContain("Could not save config");
+  });
+
+  it("keeps a pending collapse when the group is reordered", async () => {
+    let finish!: () => void;
+    SetGroupCollapsed.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+    render(SidebarProjects);
+    const header = screen.getByRole("button", { name: "Clients 1" });
+    await fireEvent.click(header);
+    await fireEvent.keyDown(header, { key: "ArrowUp", altKey: true });
+    expect(SetProjectLayout).not.toHaveBeenCalled();
+    finish();
+    await waitFor(() => expect(SetProjectLayout).toHaveBeenCalledWith(expect.objectContaining({
+      groups: [{ name: "clients", label: "Clients", position: 0, collapsed: true }],
+    })));
   });
 
   it.each([false, true])("opens a new project in the clicked group when collapsed is %s", async (collapsed) => {
@@ -473,13 +510,13 @@ describe("SidebarProjects", () => {
     store.projects = [fakeProject(), fakeProject({ name: "nori", group: "clients" })];
     render(SidebarProjects);
     await fireEvent.keyDown(screen.getByRole("button", { name: "nori" }), { key: "ArrowLeft", altKey: true });
-    expect(SetProjectLayout).toHaveBeenCalledWith({
+    await waitFor(() => expect(SetProjectLayout).toHaveBeenCalledWith({
       groups: [{ name: "clients", label: "Clients", position: 1, collapsed: false }],
       projects: [
         { name: "lola", group: "" },
         { name: "nori", group: "" },
       ],
-    });
+    }));
   });
 
   it("draws a folder among the projects, not in a section below them", () => {
@@ -652,6 +689,22 @@ describe("SidebarProjects", () => {
     expect(screen.getByRole("button", { name: "Clients 0" })).toBeInTheDocument();
     const nori = tops.find((t) => t.querySelector("[data-stack-head='nori']"))!;
     expect(nori.querySelector("[data-stack-members='nori']")!.textContent).toContain("web");
+  });
+
+  it("folds a stack from its existing row and remembers it when the sidebar reopens", async () => {
+    store.projects = stackProjects();
+    const { unmount } = render(SidebarProjects);
+    const header = () => screen.getByRole("button", { name: /^(Expand|Collapse) nori$/ });
+    expect(header()).toHaveAttribute("aria-expanded", "true");
+    await fireEvent.click(header());
+    expect(header()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "web" })).toBeNull();
+    expect(nav.project).toBe("");
+    unmount();
+    render(SidebarProjects);
+    expect(header()).toHaveAttribute("aria-expanded", "false");
+    await fireEvent.click(header());
+    expect(screen.getByRole("button", { name: "web" })).toBeInTheDocument();
   });
 
   it("shows stack members using their stack's polling status, not their inactive own poll", async () => {
