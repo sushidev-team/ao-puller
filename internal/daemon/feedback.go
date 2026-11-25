@@ -250,8 +250,8 @@ type queuedText struct {
 	// timeline, from the text that left the field. nil means "": the queue holds a
 	// human's own words, and their own row already shows them.
 	label func(s session.Session, text string) string
-	// lock and admit are for a send a person pressed this instant. nil means today's
-	// behaviour: lockAutomationPrompt and handoffDeliverable.
+	// lock and admit select the composer proof and the condition rechecked at claim time.
+	// The defaults are lockAutomationPrompt and handoffDeliverable.
 	lock  func(ctx context.Context, s session.Session) (unlock func(), why string)
 	admit func(s session.Session) bool
 	// refused hears why a send with its own lock did not go. Empty means the session

@@ -13,12 +13,13 @@ function queued(id: string) {
 describe('queued messages', () => {
   it('pushes the queue on demand and immediately shows loading until the daemon answers', async () => {
     const id = freshSession({ agentState: 'working' });
-    await setTalk(id, { composer: 'working' });
+    await setTalk(id, { composer: 'working', deferred: "Close or detach this session's live terminals to let lola send queued messages." });
     queued(id);
     let answer!: (value: unknown) => void;
     talkSvc.QueueRelease.mockImplementationOnce(() => new Promise(resolve => answer = resolve));
     render(QueueRows, { sessionId: id });
     const send = screen.getByRole('button', { name: 'Send now' });
+    expect(screen.queryByText(/detach|leave the terminal/i)).toBeNull();
     await fireEvent.click(send);
     expect(talkSvc.QueueRelease).toHaveBeenLastCalledWith({ session: id });
     expect(send).toBeDisabled();

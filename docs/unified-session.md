@@ -203,7 +203,7 @@ Scope selected, or exactly one live host: secondary reads `Run on prod-api ⌘�
 │  real xterm, attached only while this view is on screen, every agent key works                 │
 │                                                                                                │
 ├────────────────────────────────────────────────────────────────────────────────────────────────┤
-│ ◐ Working 3m 12s  ■ Stop ⌘.     1 queued · waits until you leave      Waiting 2 ⌘J  Conversation ⌘\ │ 28 fixed
+│ ◐ Working 3m 12s  ■ Stop ⌘.     1 queued                              Waiting 2 ⌘J  Conversation ⌘\ │ 28 fixed
 ```
 
 The strip always exists in the view, so the PTY never resizes. Bottom-left state sits at the same place as the composer footer in map A. That shared position is the continuity that makes the axis findable.
@@ -483,7 +483,7 @@ sessions offer no setting controls.
 | Over 800 bytes | Paste transport (section 4.4). Counter from 75% of the 8 KiB cap. |
 | Text a widget filled | `lola.ask` and `lola.run` still only fill and keep every refusal they have. Field gets a 2px magenta left rail and a chip `Filled by Queue depth · Clear`, whatever its first character. A leading `!` or `/` gets a leading space. Nobody has measured whether a space neutralizes `/`, so a fill beginning with `/` is refused. |
 
-**Queue rows**, `S/QueueRows.svelte`. Directly above the composer, 24px each on a `[56px minmax(0,1fr) auto auto]` grid, unboxed so they never resemble the composer. `Edit` (returns text to an empty field) and `×` (recall). The label `Queued` or `Held` sits in the first row's 56px gutter, so the text lines up with tool targets, and `sends together when it rests` goes on one 20px line after the rows, with more than one. In-flight commands while you drive use the same grid with `Running` in the gutter. A row shows a one-time reason when it waits on a terminal: `waits until you leave the terminal`. Delivered means it appears in the log.
+**Queue rows**, `S/QueueRows.svelte`. Directly above the composer, 24px each on a `[56px minmax(0,1fr) auto auto]` grid, unboxed so they never resemble the composer. `Edit` (returns text to an empty field) and `×` (recall). The label `Queued` or `Held` sits in the first row's 56px gutter, so the text lines up with tool targets, and `sends together when it rests` goes on one 20px line after the rows, with more than one. In-flight commands while you drive use the same grid with `Running` in the gutter. A row can show why a submission is waiting, for example when the agent has a draft. Delivered means it appears in the log.
 
 **Tray**, `S/Tray.svelte`. The one home for "needs you". One card at a time, oldest first, stable, `1 of 3 ‹ ›`. **Never takes focus by appearing** (an old dock took it, and that bug is why this is a rule). Drop `role=alert` on the wrapper. Announce one short line through status.
 
@@ -600,7 +600,7 @@ Your message is neutral, never accent. Dev rail is neutral. `DockPanel:137-138` 
 | Question | Decision | Reason |
 |---|---|---|
 | **Terminal attach** | Attach only while shown. No hidden read-only client: it was measured that a sole read-only client makes every `send-keys` fail and still resizes the agent. No mirror panel. Glance uses capture-pane. | Keeps automation flowing. Removes the riskiest mount path. |
-| **Attached check** | A send pressed now uses `lockHumanPrompt`, with no attached check. A queued send, human or machine, keeps `lockAutomationPrompt`, attached check included. | a queued flush can type into a terminal in use, including a phone's attach. Queue row says why it waits. |
+| **Attached check** | A Conversation batch containing a human message can reach a supported agent while its terminal is attached. Automatic retries require a resting, empty composer and respect Stop and queue holds. | A person can keep the session in view while their message is delivered. |
 | **Ingest or post-only** | Ingest. New reader `internal/agentfeed`, display-only, not persisted, log is the store. `lola post` still works and shows as elements. | Post-only is the human talking to silence: agents forget. |
 | **Where agent text lives** | Client-side merge of `agentFeed` and `sshTimeline`. No `SSHItemAgent` in the store. | No store growth, no whole-file rewrites, no agent-readable path to private blocks. |
 | **New wire on `SessionInfo`** | None. Viewed-session state comes from `talkState`. | `handleRemote` strips only `SSH`, so a new field reaches phones by default. |
@@ -935,7 +935,7 @@ func humanSendable(s session.Session) bool {
 }
 ```
 
-`handoffDeliverable` itself does not widen, and `InputPermission` stays excluded. `lockAutomationPrompt` gains exactly one check: `time.Now().Before(cur.StopHoldUntil)` returns false. That one line covers feedback, broadcast, ssh, reactions and review hand-offs. `automationPromptReady` switches to `ComposerEmptyAt`, which fixes "a user with a status line defers forever". When `paneCursor` or `paneVisible` is nil it falls back to `EmptyComposer` on `paneTail`: 18 daemon test files inject only `paneTail`. Production is wired and pinned by `TestDaemonWiresPaneSeams`. `resolveConflict` moves to `lockHumanPrompt` because it is a human click, but **`typeAtRestingPrompt` also serves the merge queue** (`mergequeue.go:228`), which must keep `lockAutomationPrompt`, its attached check and the stop hold. So the helper takes the lock and the `typedNote` as arguments and each caller names its own. In `handleAnswer`, the `AgentIdle + AtPrompt` case additionally requires `ComposerEmptyAt`; the waiting cases keep today's proof.
+`handoffDeliverable` itself does not widen, and `InputPermission` stays excluded. `lockAutomationPrompt` gains exactly one check: `time.Now().Before(cur.StopHoldUntil)` returns false. Conversation retries of human messages check the same hold when claiming their batch. `automationPromptReady` switches to `ComposerEmptyAt`, which fixes "a user with a status line defers forever". When `paneCursor` or `paneVisible` is nil it falls back to `EmptyComposer` on `paneTail`: 18 daemon test files inject only `paneTail`. Production is wired and pinned by `TestDaemonWiresPaneSeams`. `resolveConflict` moves to `lockHumanPrompt` because it is a human click, but **`typeAtRestingPrompt` also serves the merge queue** (`mergequeue.go:228`), which must keep `lockAutomationPrompt`, its attached check and the stop hold. So the helper takes the lock and the `typedNote` as arguments and each caller names its own. In `handleAnswer`, the `AgentIdle + AtPrompt` case additionally requires `ComposerEmptyAt`; the waiting cases keep today's proof.
 
 **Classifier (`internal/attention`).**
 
@@ -957,7 +957,7 @@ func humanSendable(s session.Session) bool {
 3. `humanText`. `Command = isSlash(text)`. With a host in scope, more than one live connection and not a command, prefix `[lola] Said while looking at prod-api:\n`. Otherwise **no frame**. `lola ssh` inbox hand-out wraps it instead.
 4. `AddHuman` + `Enqueue(Human:true, Command:…)`. Nothing is cleared yet, because step 5 would set it again.
 5. `StopFirst`, only with `Caps.Stop`: under the gate, `stopLocked` (the Esc and its proof, no hold, no `QueueHeld`), wait at least 50ms, poll the pane up to 1.5s for resting and empty, then **release the gate**, because `sendGate` is not reentrant and step 6 takes it.
-6. Clear `QueueHeld` and sync `PendingSSH`: this is the human speaking again. Attempt once: with `Caps.Send`, `deliverQueued` with `lock: d.humanLock, admit: humanSendable`; without it, plain `deliverSSHQueue`. Add those two optional fields to `queuedText`; default is today's behaviour. Clear `StopHoldUntil` after the attempt, so nothing automated can type between the clear and the lock. Otherwise it stays queued for the ordinary flush, attached check included. Reply says why, in lola's words.
+6. Clear `QueueHeld` and sync `PendingSSH`: this is the human speaking again. Attempt once: with `Caps.Send`, `deliverQueued` with `lock: d.humanLock, admit: humanSendable`; without it, plain `deliverSSHQueue`. Add those two optional fields to `queuedText`; default is today's behaviour. Clear `StopHoldUntil` after the attempt, so nothing automated can type between the clear and the lock. An undelivered message stays queued for a resting prompt. Reply says why, in lola's words.
 
 **`agentStop`.** Under `sendGate`: `Caps.Stop`, not goal, `Classify == ActivityWorking` on a fresh capture, else `{Stopped:false, Why:"Already stopped"}`. Debounce 600ms per session: two Escs on an empty composer open Rewind. `SendEscape`. Set `StopHoldUntil = now+30s`, `QueueHeld = queue non-empty`. Record `lastEsc[id]`: `typeToAgentLocked` waits until 50ms after it, or the first character is eaten. Release the gate. Then asynchronously after 400ms, on the drain group: capture, `agentReconcile` with `agentlog.Unknown` as its verdict (Esc fires no Stop hook, or the pill says working for 30s), `recordCheckpointAsync(id,"stop")`, emit `stopped`, and if the pane is `waiting + not empty` and a human item was delivered in the last 120s, set `Returned` on it (measured: Esc before first output returns the message to the composer while the log says it was sent).
 
@@ -1124,7 +1124,7 @@ Each is answerable by looking at a screenshot. **B** blocks a change. Blur and g
 2. **Log format is internal to Claude Code** and can change on any release. Allowlist parsing, goldens, visible `partial`/`unreadable`, doctor check. Failure costs the story only; composer, Stop and cards do not depend on the feed.
 3. **The measurements are one machine, claude only, 1-3 trials, Claude Code 2.1.318.** Cards and cursor proof are a rendering mirror. They fail closed to Terminal, not to typing. `Caps` keeps codex and opencode off until measured.
 4. **Modal detection is partial.** A screen the detector misses leaves a message queued and the footer unclear, never typed-into, because the empty proof still holds. Vim NORMAL cannot be detected, and a send there runs as vim commands: documented.
-5. **Residual race in `lockHumanPrompt`:** keystrokes in an attached terminal between proof and send can merge. tmux offers nothing atomic. Limited to a press-now send, while the composer and terminal share one window. A phone typing at that instant remains possible.
+5. **Residual race in `lockHumanPrompt`:** keystrokes in an attached terminal between proof and send can merge. tmux offers nothing atomic. This applies to a human submission and its queued retry, including when a phone is attached.
 6. **`SessionsColumn` remount shape** is reasoned from the freeze notes, and only a packaged `.app` can prove it. If the template freezes, fall back to one instance whose `sessionId` prop changes, which is the existing pattern.
 7. **`isolate` around the parked host shell:** `SSHTerminalPane:3-5` and `DockArea:379,382` disagree. It ships today and this plan does not change it. The agent terminal is outside it by design.
 8. **1s `talkState` poll per open session** costs up to 3 tmux execs a second for one window. Paused when the window is unfocused.
@@ -1133,7 +1133,7 @@ Each is answerable by looking at a screenshot. **B** blocks a change. Blur and g
 11. **Always-on briefing costs context** on every launch. Kept to 5 lines. Drop further if agents post noise.
 12. **Unsandboxed agents can forge anything in their log and reach the socket.** Honest limit: the design restricts them to the claim voice and does not prevent it.
 13. **Mobile `check` is already red** at 13 errors, so drift shows only as a count. Do not "fix" it as a side effect of something else.
-14. **A Terminal view left on screen while the human is away keeps queued text and automation waiting.** The attached check cannot tell. The footer and queue row say why, and it is no worse than today, where every selected row held an attached client.
+14. **A Terminal view left open keeps background automation waiting.** Queued Conversation messages for supported agents can still reach a resting, empty composer.
 
 ### 8.3 Owner smoke list, packaged `.app`, about 10 minutes
 

@@ -21,7 +21,7 @@
   let expanded = $state(false);
   // On the phone the row text is the edit target; the desktop keeps selectable text plus Edit.
   const phone = touchSurface();
-  const reason = $derived(view.queueWhy || talk.state(sessionId)?.deferred || "");
+  const reason = $derived(view.queueWhy || (talk.state(sessionId)?.caps?.send === false ? talk.state(sessionId)?.deferred : ""));
   async function sendNow() {
     if (sending) return;
     sending = true;
@@ -29,9 +29,6 @@
     try { await ssh.sendHeld(sessionId); } finally { sending = false; }
   }
   const free = $derived(!view.agentDraft.trim());
-  // The daemon's own reason, in the one case a person can do something about by moving.
-  const attached = $derived(/detach this session's live terminals/.test(talk.state(sessionId)?.deferred ?? ""));
-
   async function edit(id: string, text: string) {
     if (!free) return;
     if (await ssh.recall(sessionId, id)) {
@@ -56,9 +53,7 @@
     <!-- The rows are in place while expanded; the keyboard being up folds them again (screen CSS). -->
     {#if expanded}
       <div class="grid" data-queue-body>
-        {#if attached}
-          <p class="pb-1 text-footnote text-faint" data-queue-reason>Leave the terminal to send here.</p>
-        {:else if reason}
+        {#if reason}
           <p class="pb-1 text-footnote text-faint" data-queue-reason role="status">{reason}</p>
         {/if}
         {#each rows as it (it.id)}
@@ -90,9 +85,7 @@
     <div class="flex min-w-0 items-center gap-2 pl-16" data-queue-send>
       <span hidden data-phone-only data-queue-title>{held ? "Held" : "Queued"} · {rows.length}</span>
       <Button size="xs" variant="accent" loading={sending} disabled={!store.alive} onclick={sendNow}>Send now</Button>
-      {#if attached}
-        <span class="text-sm text-faint" data-queue-reason>Leave the terminal to send here.</span>
-      {:else if reason}
+      {#if reason}
         <span class="text-sm text-faint" data-queue-reason role="status">{reason}</span>
       {/if}
     </div>

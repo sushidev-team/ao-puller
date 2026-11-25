@@ -573,32 +573,40 @@ func (st *State) EnqueueEntry(q QueueEntry) {
 // batchSep is what joins the entries of one batch.
 const batchSep = "\n\n"
 
-// NextBatch is the head of the queue, which is what one delivery at the prompt types: the
-// leading entries that are not commands, joined by a blank line, or one command alone. What
-// is behind it waits for the next rest, because a joined /compact would become arguments.
-func (st *State) NextBatch() (text string, ids []int) {
+// PromptBatch is the text for one submission and whose entries it contains.
+// Human timeline items have an Item ID, including those saved before agentSay.
+type PromptBatch struct {
+	Text     string
+	HasHuman bool
+	HasNudge bool
+}
+
+// NextBatch joins consecutive messages or returns a single slash command.
+func (st *State) NextBatch() PromptBatch {
+	var batch PromptBatch
 	var parts []string
 	for _, q := range st.Queue {
 		if q.Claimed {
 			continue
 		}
-		if q.Command {
-			if len(parts) == 0 {
-				return q.Text, []int{q.ID}
-			}
+		if q.Command && len(parts) > 0 {
 			break
 		}
 		parts = append(parts, q.Text)
-		ids = append(ids, q.ID)
+		batch.HasHuman = batch.HasHuman || q.Item != ""
+		batch.HasNudge = batch.HasNudge || q.Item == ""
+		if q.Command {
+			break
+		}
 	}
-	return strings.Join(parts, batchSep), ids
+	batch.Text = strings.Join(parts, batchSep)
+	return batch
 }
 
 // PendingText is the next delivery at the prompt, and what is already being sent is not
 // part of it. The session record's PendingSSH is exactly this.
 func (st *State) PendingText() string {
-	text, _ := st.NextBatch()
-	return text
+	return st.NextBatch().Text
 }
 
 // ClaimBatch marks the entries that were typed as text, and answers their items. It claims

@@ -21,11 +21,9 @@ const (
 
 var errNoPaneSeam = errors.New("no way to read the pane")
 
-// lockHumanPrompt is the gate for a send a person pressed this instant. It takes
-// sendGate, re-reads the session, requires humanSendable, and proves from a fresh capture
-// of the visible pane and cursor that the composer is resting and empty. Unlike
-// lockAutomationPrompt it has no attached check and no deferral notice: the person is the
-// one with the terminal, and the caller is watching for an answer.
+// lockHumanPrompt takes the send gate and proves a human submission has a resting,
+// empty composer, even with a terminal attached. Queued retries also check the
+// Stop hold and batch at claim time in deliverSSHQueue.
 //
 // It answers unlock, held until the send is done, or a reason from the list above and a
 // nil unlock. What is left is one race, and tmux offers nothing atomic to close it:

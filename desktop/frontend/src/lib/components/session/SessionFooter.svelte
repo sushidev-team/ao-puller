@@ -34,7 +34,6 @@
     talk.stop(sessionId).catch((err) => store.setFlash(String(err), "warn"));
   }
 
-  // A queued send waits while a person holds the terminal, because a flush could land mid-word.
   const queued = $derived(view.items.filter((i) => i.human && !i.human.delivered).length);
 
   const waiting = $derived(waitingQueue(store.rosterSessions).length);
@@ -62,7 +61,7 @@
 
   <div class="min-w-0 truncate text-faint">
     {#if queued > 0}
-      <span class="num">{queued}</span> queued · waits until you leave
+      <span class="num">{queued}</span> queued
     {/if}
   </div>
 

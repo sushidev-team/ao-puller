@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sushidev-team/lola/internal/agent"
 	"github.com/sushidev-team/lola/internal/protocol"
 	"github.com/sushidev-team/lola/internal/session"
 	"github.com/sushidev-team/lola/internal/sshstore"
@@ -118,14 +119,36 @@ func (d *Daemon) sshInbox(id string) []string {
 	return out
 }
 
-// deliverSSHQueue types the head batch at the agent's resting prompt, through the same gate
-// as diff feedback. It is one of flushReviewHandoffs's one-per-pass slots.
+// deliverSSHQueue retries the head batch at the agent's resting prompt. It is one
+// of flushReviewHandoffs's one-per-pass slots.
 func (d *Daemon) deliverSSHQueue(ctx context.Context, id string) bool {
 	store, err := d.sshStore(id, false)
 	if err != nil || store == nil {
 		return false
 	}
-	return d.deliverSSH(ctx, id, store, queuedText{})
+	// A queued human submission may use an attached terminal once its composer rests.
+	// Check the current batch again at claim time: a recall or inbox pickup during
+	// the pane read can leave only daemon nudges, which require a detached terminal.
+	humanBatch := func(s session.Session) bool {
+		if s.PendingSSH == "" || !agent.Caps(agent.Parse(s.Agent)).Send {
+			return false
+		}
+		var human bool
+		store.View(func(st *sshstore.State) {
+			batch := st.NextBatch()
+			human = batch.HasHuman && batch.Text == s.PendingSSH
+		})
+		return human
+	}
+	q := queuedText{}
+	if s, ok := d.sessions.Get(id); ok && humanBatch(s) {
+		q.lock = d.lockHumanPrompt
+		q.admit = func(cur session.Session) bool {
+			return !cur.QueueHeld && !time.Now().Before(cur.StopHoldUntil) &&
+				handoffDeliverable(cur) && humanBatch(cur)
+		}
+	}
+	return d.deliverSSH(ctx, id, store, q)
 }
 
 // deliverSSH is deliverSSHQueue with a caller's choice of lock. PendingSSH is the head batch,
@@ -140,10 +163,7 @@ func (d *Daemon) deliverSSH(ctx context.Context, id string, store *sshstore.Stor
 	q.label = func(s session.Session, _ string) string {
 		own := false
 		store.View(func(st *sshstore.State) {
-			_, ids := st.NextBatch()
-			for _, e := range st.Queue {
-				own = own || (e.Item == "" && slices.Contains(ids, e.ID))
-			}
+			own = st.NextBatch().HasNudge
 		})
 		if own {
 			return "lola sent " + agentWord(s) + " an update"

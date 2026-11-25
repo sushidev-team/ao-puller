@@ -251,8 +251,9 @@ one `tmux ls`, gh facts → delivery axis, pane → agent axis),
   fetch is named (the human picked the host's ref) and stacks are refused.
 - Diff-viewer feedback (`cmd=feedback`) and `cmd=broadcast` queue
   (`PendingFeedback`/`PendingBroadcast`) and DEFER, never refuse; a failed send re-queues.
-- Human presses use `lockHumanPrompt`, queued/automated sends `lockAutomationPrompt`;
-  both demand `ActivityWaiting` + `ComposerEmptyAt` (cursor-based). The one
+- Human presses and resting retries of Conversation batches containing a human message
+  use `lockHumanPrompt` for supported agents, even with a terminal attached. Retries
+  respect queue and Stop holds. Other queued sends use `lockAutomationPrompt`. Both demand `ActivityWaiting` + `ComposerEmptyAt` (cursor-based). The one
   exception is `lockHumanMessage`: a human's submitted Conversation message may
   reach a supported agent mid-turn, but still needs fresh proof of an empty
   composer. Dialogs, drafts and unknown screens stay blocked; slash commands and

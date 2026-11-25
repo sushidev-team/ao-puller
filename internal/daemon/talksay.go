@@ -464,7 +464,7 @@ func (d *Daemon) handleAgentQueueRelease(ctx context.Context, a protocol.AgentQu
 // talkAttempt releases the held queue, because the human just spoke, and tries the head
 // batch once. The stop hold is cleared AFTER the attempt, so nothing automated can type
 // between the release and the lock. What does not go now stays queued for the ordinary
-// flush, attached check included. keepHold, when set, answers at that point whether the hold
+// resting-prompt retry. keepHold, when set, answers at that point whether the hold
 // stays, for a stop that has only just been pressed.
 func (d *Daemon) talkAttempt(ctx context.Context, id string, store *sshstore.Store, keepHold func() bool, midTurn bool) protocol.AgentSayData {
 	d.sessions.Update(id, func(cur *session.Session) bool {

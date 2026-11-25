@@ -19,30 +19,24 @@ func openTalk(t *testing.T) *Store {
 
 func TestNextBatchJoinsUntilCommand(t *testing.T) {
 	var st State
-	st.EnqueueEntry(QueueEntry{Text: "one", Human: true})
-	st.EnqueueEntry(QueueEntry{Text: "two", Human: true})
-	st.EnqueueEntry(QueueEntry{Text: "/compact", Human: true, Command: true})
-	st.EnqueueEntry(QueueEntry{Text: "three", Human: true})
+	st.EnqueueEntry(QueueEntry{Item: "h1", Text: "one", Human: true})
+	st.Enqueue("", "two")
+	st.EnqueueEntry(QueueEntry{Item: "h2", Text: "/compact", Human: true, Command: true})
+	st.Enqueue("", "three")
 
-	text, ids := st.NextBatch()
-	if text != "one\n\ntwo" || len(ids) != 2 {
-		t.Fatalf("head batch: %q %v", text, ids)
-	}
-	if st.PendingText() != text {
-		t.Fatalf("PendingText must be exactly the head batch, got %q", st.PendingText())
-	}
-	st.ClaimBatch(text)
-	st.Deliver(protocol.SSHViaPrompt, time.Now(), func(q QueueEntry) bool { return q.Claimed })
-
-	text, ids = st.NextBatch()
-	if text != "/compact" || len(ids) != 1 {
-		t.Fatalf("a command goes alone: %q %v", text, ids)
-	}
-	st.ClaimBatch(text)
-	st.Deliver(protocol.SSHViaPrompt, time.Now(), func(q QueueEntry) bool { return q.Claimed })
-
-	if text, _ = st.NextBatch(); text != "three" {
-		t.Fatalf("what is behind the command waits its turn: %q", text)
+	for _, want := range []PromptBatch{
+		{Text: "one\n\ntwo", HasHuman: true, HasNudge: true},
+		{Text: "/compact", HasHuman: true},
+		{Text: "three", HasNudge: true},
+	} {
+		if got := st.NextBatch(); got != want {
+			t.Fatalf("head batch: %+v, want %+v", got, want)
+		}
+		if got := st.PendingText(); got != want.Text {
+			t.Fatalf("pending text: %q, want %q", got, want.Text)
+		}
+		st.ClaimBatch(want.Text)
+		st.Deliver(protocol.SSHViaPrompt, time.Now(), func(q QueueEntry) bool { return q.Claimed })
 	}
 }
 

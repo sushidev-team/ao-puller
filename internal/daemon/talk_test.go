@@ -414,31 +414,58 @@ func TestQueuedPositionClaimDeliversOnlyWhatWasTyped(t *testing.T) {
 	}
 }
 
-func TestQueuedHumanKeepsAttachedCheck(t *testing.T) {
+func TestQueuedHumanDeliversAtRestWhileAttached(t *testing.T) {
 	d, f := talkFakeDaemon(t)
-	talkSession(d, "s1", state.AgentWorking)
-	f.show(talkDraft) // An occupied composer still queues human messages.
-	say(t, d, "s1", "for later")
+	talkSession(d, "s1", state.AgentIdle)
+	f.attached = true
+	f.show(talkDraft)
+	msg := say(t, d, "s1", "for later")
+	ctx := context.Background()
+	for _, pane := range []string{talkDraft, gateModal, talkWorking} {
+		f.show(pane)
+		d.flushReviewHandoffs(ctx, "s1")
+		if len(f.sent()) != 0 || talkHuman(t, d, "s1", msg.Item).Delivered {
+			t.Fatalf("delivered into occupied pane %q", pane)
+		}
+	}
 
-	d.sessions.Update("s1", func(cur *session.Session) bool {
-		cur.SetAgentState(state.AgentIdle, "", time.Now())
-		cur.AtPrompt = true
+	f.show(talkResting)
+	d.sessions.Update("s1", func(s *session.Session) bool {
+		s.StopHoldUntil = time.Now().Add(time.Minute)
 		return true
 	})
-	f.show(talkResting)
-	f.mu.Lock()
+	d.flushReviewHandoffs(ctx, "s1")
+	if len(f.sent()) != 0 {
+		t.Fatal("delivered during Stop hold")
+	}
+	d.sessions.Update("s1", func(s *session.Session) bool {
+		s.StopHoldUntil = time.Time{}
+		return true
+	})
+	d.flushReviewHandoffs(ctx, "s1")
+	d.flushReviewHandoffs(ctx, "s1")
+	if got := f.sent(); len(got) != 1 || got[0] != "for later" || !talkHuman(t, d, "s1", msg.Item).Delivered {
+		t.Fatalf("expected one delivery with the terminal attached, got %q", got)
+	}
+}
+
+func TestQueuedNudgeStillWaitsForDetach(t *testing.T) {
+	d, f := talkFakeDaemon(t)
+	talkSession(d, "s1", state.AgentIdle)
+	store, err := d.sshStore("s1", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.sshEnqueueLola(store, "s1", "update")
 	f.attached = true
-	f.mu.Unlock()
 	d.flushReviewHandoffs(context.Background(), "s1")
 	if len(f.sent()) != 0 {
-		t.Fatalf("a queued flush typed into a terminal in use: %v", f.sent())
+		t.Fatal("a daemon nudge alone typed into an attached terminal")
 	}
-	f.mu.Lock()
 	f.attached = false
-	f.mu.Unlock()
 	d.flushReviewHandoffs(context.Background(), "s1")
-	if len(f.sent()) != 1 {
-		t.Fatalf("typed %v once the terminal was free", f.sent())
+	if got := f.sent(); len(got) != 1 || got[0] != "update" {
+		t.Fatalf("queued nudge after detach: %q", got)
 	}
 }
 

@@ -355,7 +355,7 @@ class Terms {
     return this.focusAsks.get(id) ?? 0;
   }
 
-  /** Where a session lives when a terminal it was on goes. An attached terminal defers queued sends. */
+  /** Where a session lives when a terminal it was on goes. An attached terminal defers background automation. */
   private home(id: string): string {
     const s = store.sessionById(id);
     return s && conversationOffered(s) ? SSH : AGENT;

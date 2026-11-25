@@ -1178,8 +1178,8 @@ func TestTalkITLatePermissionNotification(t *testing.T) {
 	}
 }
 
-// A client attached to the pane defers automatic sends and says why, and a press still goes.
-func TestTalkITAttachedTerminalDefersTheFlush(t *testing.T) {
+// A queued command reaches the resting agent with the same client attached throughout.
+func TestTalkITAttachedTerminalFlushesHumanMessage(t *testing.T) {
 	r := newTalkRig(t)
 	r.waitComposer(protocol.ComposerResting)
 	sock := r.tm.SocketName
@@ -1212,26 +1212,16 @@ func TestTalkITAttachedTerminalDefersTheFlush(t *testing.T) {
 		t.Fatalf("a press with a terminal attached: %+v\npane:\n%s", got, r.pane())
 	}
 	r.waitComposer(protocol.ComposerWorking)
-	queued := r.say("next one")
+	queued := r.say("/compact")
 	if queued.Delivered {
-		t.Fatalf("delivered mid-turn: %+v", queued)
+		t.Fatalf("command delivered mid-turn: %+v", queued)
 	}
-	r.waitComposer(protocol.ComposerResting)
-	r.waitFor("the deferral to be said", func() bool { return r.state().Deferred != "" })
-	if n := r.receivedCount(); n != 1 {
-		t.Fatalf("%d messages with a terminal attached", n)
+	if have := r.received(2); have != "/compact" {
+		t.Fatalf("flushed %q", have)
 	}
-	rel, err := talkCall[protocol.AgentSayData](r, protocol.CmdAgentQueueRelease, protocol.AgentQueueReleaseArgs{Session: r.id})
-	if err != nil {
-		t.Fatal(err)
+	if on, err := r.tm.HasAttachedClient(context.Background(), r.id); err != nil || !on {
+		t.Fatalf("terminal after delivery: attached=%v err=%v", on, err)
 	}
-	if !rel.Delivered {
-		t.Fatalf("a press did not go: %+v", rel)
-	}
-	if have := r.received(2); have != "next one" {
-		t.Fatalf("received %q", have)
-	}
-	r.waitFor("the deferral to clear", func() bool { return r.state().Deferred == "" })
 }
 
 // How long one poll takes against a real server. A view asks once a second.
