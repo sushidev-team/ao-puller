@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { renameListedProject, removeListedProjects } from "$lib/projectlists.svelte";
   import Chevron from "$lib/components/Chevron.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { onMount, onDestroy, tick, type Snippet } from "svelte";
@@ -561,6 +562,7 @@
   async function renameFirst(to: string): Promise<boolean> {
     try {
       await DaemonService.RenameProject(origName, to);
+      renameListedProject(origName, to);
       origName = to;
       return true;
     } catch (e) {
@@ -676,6 +678,7 @@
       // Remove targets the id on disk (origName), not whatever the id field
       // currently holds — a half-typed rename must not delete the wrong project.
       await ConfigService.RemoveProject(origName);
+      removeListedProjects([origName]);
       store.setFlash(`removed ${displayName(f)}`, "warn");
       nav.closeOverlay();
     } catch (e) {

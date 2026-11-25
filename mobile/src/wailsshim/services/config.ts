@@ -242,6 +242,9 @@ export function ScanStackMembers(_stack: string, _path: string): Promise<M.Stack
 export function SetGroupCollapsed(_name: string, _collapsed: boolean): Promise<void> {
   return unsupported("ConfigService.SetGroupCollapsed", CONFIG);
 }
+export function SetGroupsCollapsed(_names: string[] | null, _collapsed: boolean): Promise<void> {
+  return unsupported("ConfigService.SetGroupsCollapsed", CONFIG);
+}
 
 /** PLATFORM. */
 export function SetLinearAgentSecret(_kind: string, _value: string): Promise<void> {
@@ -361,6 +364,7 @@ export const ROUTES: Routes<typeof Gen.ConfigService> = {
   ScanStackMembers: { kind: "platform", reason: CONFIG },
   SetAppearance: { kind: "absent" },
   SetGroupCollapsed: { kind: "platform", reason: CONFIG },
+  SetGroupsCollapsed: { kind: "platform", reason: CONFIG },
   SetLinearAgentSecret: { kind: "platform", reason: CONFIG },
   SetLinearKey: { kind: "platform", reason: CONFIG },
   SetProjectLayout: { kind: "platform", reason: CONFIG },

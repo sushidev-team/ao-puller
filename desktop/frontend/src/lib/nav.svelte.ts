@@ -1,3 +1,4 @@
+import { recentProjects } from "./projectlists.svelte";
 import { SIDEBAR_DEFAULT, SIDEBAR_MIN, SIDEBAR_MAX, PROJECTS_DEFAULT, clampProjectsWidth } from "./sidebarwidth";
 // Navigation state: which top-level view is showing, the project scope, the
 // active modal overlay, and the active session in the full-height workspace.
@@ -121,7 +122,7 @@ class Nav {
   sidebarBrowsing = $state(false);
   sidebarQuery = $state("");
   sidebarFocus = $state(0);
-  /** Bumped by the menu's ⌘K while the palette is open: toggles its options panel. */
+  /** Bumped by the menu's ⌘L while the palette is open to toggle the selected result's actions. */
   commandOptions = $state(0);
   sidebarWidth = $state(readSidebarWidth());
   /** The projects column's width: beside the sessions in Code, the whole sidebar in Git. */
@@ -231,6 +232,7 @@ class Nav {
     this.dropFocus();
   }
   goGit(name: string) {
+    recentProjects.visit(name);
     if (!this.inGit) this.rememberGitReturn(name);
     this.rememberGitProject(name);
     this.project = name;
@@ -245,6 +247,7 @@ class Nav {
    * stays on screen; from any other view this returns to the cockpit.
    */
   scopeTo(name: string) {
+    recentProjects.visit(name);
     if (this.view !== "cockpit") { this.goCockpit(name); return; }
     this.scoped = name !== "";
     this.project = name;

@@ -1,5 +1,6 @@
 import { nav } from './nav.svelte';
 import { store, type ProjectInfo } from './store.svelte';
+import { recentProjects } from './projectlists.svelte';
 
 /** The repository Git would open on: the open session's, the current project, else the last one used. */
 export function gitTargetProject(): ProjectInfo | undefined {
@@ -25,6 +26,7 @@ export function openProject(name: string) {
     return;
   }
   nav.pendingMode = null;
+  if (project) recentProjects.visit(name);
   nav.goCockpit(name);
   nav.sidebarTab = 'sessions';
 }

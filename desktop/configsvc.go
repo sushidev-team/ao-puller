@@ -1867,18 +1867,29 @@ func (s *ConfigService) RemoveGroup(name string) error {
 // rendering agree, and so it survives a reinstall like every other arrangement
 // key.
 func (s *ConfigService) SetGroupCollapsed(name string, collapsed bool) error {
+	return s.SetGroupsCollapsed([]string{name}, collapsed)
+}
+
+// SetGroupsCollapsed saves the requested folder disclosures with one config reload.
+func (s *ConfigService) SetGroupsCollapsed(names []string, collapsed bool) error {
 	cfg, path, err := loadConfig()
 	if err != nil {
 		return err
 	}
-	g := cfg.GroupByName(name)
-	if g == nil {
-		return errors.New("no such group: " + name)
+	changed := false
+	for _, name := range names {
+		g := cfg.GroupByName(name)
+		if g == nil {
+			return errors.New("no such group: " + name)
+		}
+		if g.Collapsed != collapsed {
+			g.Collapsed = collapsed
+			changed = true
+		}
 	}
-	if g.Collapsed == collapsed {
-		return nil // no write for a no-op toggle
+	if !changed {
+		return nil
 	}
-	g.Collapsed = collapsed
 	return saveConfig(cfg, path)
 }
 

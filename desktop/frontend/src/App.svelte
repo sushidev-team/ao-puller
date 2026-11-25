@@ -125,10 +125,12 @@
       toggleGitWorkspace();
       return;
     }
-    // The left sidebar is layout, not an action on anything: ⌘B works in every view and behind
-    // every dialog.
-    // ⌘K inside the palette opens its options panel; the accelerator never reaches the field.
-    if (action === "commands" && nav.overlay === "commands") { nav.commandOptions++; return; }
+    // AppKit handles ⌘K and ⌘L even when the palette's input has focus.
+    if (nav.overlay === "commands" && !confirm.request && !sessionMenu.request) {
+      if (action === "commands") { nav.closeOverlay(); return; }
+      if (action === "ssh-talk") { nav.commandOptions++; return; }
+    }
+    // The left sidebar is layout, so ⌘B works behind dialogs too.
     if (action === "toggle-sidebar") { nav.toggleSidebar(); return; }
     if (action === "changes" && nav.overlay === "pr-review" && !confirm.request && !sessionMenu.request) {
       nav.closeOverlay();

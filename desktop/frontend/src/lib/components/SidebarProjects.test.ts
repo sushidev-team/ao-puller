@@ -5,7 +5,7 @@ import { tick } from "svelte";
 // The bindings are the process boundary. Stubbing them keeps this about what
 // the sidebar OFFERS and what it asks the backend to persist — the arrangement
 // maths itself is pinned in sidebarlayout.test.ts, without a DOM.
-const { AddGroup, RemoveGroup, RenameGroup, SetGroupCollapsed, SetProjectLayout, CreateStack, SetProjectStack, PickFolder, ScanStackFolder, CreateStackFromFolder, ScanProjectFolder, AddProjectsFromFolder, RemoveProject, RemoveStack, DoctorRun } = vi.hoisted(() => ({
+const { AddGroup, RemoveGroup, RenameGroup, SetGroupsCollapsed, SetProjectLayout, CreateStack, SetProjectStack, PickFolder, ScanStackFolder, CreateStackFromFolder, ScanProjectFolder, AddProjectsFromFolder, RemoveProject, RemoveStack, DoctorRun } = vi.hoisted(() => ({
   // The setup checklist's one doctor run: gh signed out, so one item is left.
   DoctorRun: vi.fn().mockResolvedValue({
     results: [
@@ -28,7 +28,7 @@ const { AddGroup, RemoveGroup, RenameGroup, SetGroupCollapsed, SetProjectLayout,
   AddGroup: vi.fn(),
   RemoveGroup: vi.fn(),
   RenameGroup: vi.fn(),
-  SetGroupCollapsed: vi.fn(),
+  SetGroupsCollapsed: vi.fn(),
   SetProjectLayout: vi.fn(),
 }));
 
@@ -44,7 +44,7 @@ vi.mock("@bindings/desktop", () => ({
     AddGroup: (...a: unknown[]) => AddGroup(...a),
     RemoveGroup: (...a: unknown[]) => RemoveGroup(...a),
     RenameGroup: (...a: unknown[]) => RenameGroup(...a),
-    SetGroupCollapsed: (...a: unknown[]) => SetGroupCollapsed(...a),
+    SetGroupsCollapsed: (...a: unknown[]) => SetGroupsCollapsed(...a),
     SetProjectLayout: (...a: unknown[]) => SetProjectLayout(...a),
     CreateStack: (...a: unknown[]) => CreateStack(...a),
     PickFolder: (...a: unknown[]) => PickFolder(...a),
@@ -99,7 +99,7 @@ describe("SidebarProjects", () => {
     RemoveGroup.mockResolvedValue(undefined);
     RemoveProject.mockResolvedValue(undefined);
     RenameGroup.mockResolvedValue(undefined);
-    SetGroupCollapsed.mockResolvedValue(undefined);
+    SetGroupsCollapsed.mockResolvedValue(undefined);
     SetProjectLayout.mockResolvedValue(undefined);
     CreateStack.mockResolvedValue("nori");
     SetProjectStack.mockResolvedValue(undefined);
@@ -152,9 +152,7 @@ describe("SidebarProjects", () => {
 
   it("adds through a MENU, not straight into the project form", async () => {
     render(SidebarProjects);
-    // The "+" is the whole point of the ticket: one affordance, two things to
-    // add, so it must not jump into a form on click.
-    await fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Project options" }));
     expect(nav.overlay).toBeNull();
     expect(screen.getByRole("menuitem", { name: "New project" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "New group" })).toBeInTheDocument();
@@ -162,7 +160,7 @@ describe("SidebarProjects", () => {
 
   it("opens the project form from the menu", async () => {
     render(SidebarProjects);
-    await fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Project options" }));
     await fireEvent.click(screen.getByRole("menuitem", { name: "New project" }));
     expect(nav.overlay).toBe("project");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
@@ -200,7 +198,7 @@ describe("SidebarProjects", () => {
 
   it("creates a group from the menu's dialog", async () => {
     render(SidebarProjects);
-    await fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Project options" }));
     await fireEvent.click(screen.getByRole("menuitem", { name: "New group" }));
     const input = within(screen.getByRole("dialog")).getByRole("textbox");
     await fireEvent.input(input, { target: { value: "Clients" } });
@@ -226,7 +224,7 @@ describe("SidebarProjects", () => {
 
   it("toggles immediately through a stale snapshot and saves rapid clicks in order", async () => {
     let finish!: () => void;
-    SetGroupCollapsed.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+    SetGroupsCollapsed.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
     render(SidebarProjects);
     const header = screen.getByRole("button", { name: "Clients 1" });
     await fireEvent.click(header);
@@ -237,14 +235,14 @@ describe("SidebarProjects", () => {
     await fireEvent.click(header);
     expect(header).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("button", { name: "okane" })).toBeInTheDocument();
-    expect(SetGroupCollapsed).toHaveBeenCalledExactlyOnceWith("clients", true);
+    expect(SetGroupsCollapsed).toHaveBeenCalledExactlyOnceWith(["clients"], true);
     finish();
-    await waitFor(() => expect(SetGroupCollapsed).toHaveBeenLastCalledWith("clients", false));
+    await waitFor(() => expect(SetGroupsCollapsed).toHaveBeenLastCalledWith(["clients"], false));
     expect(header).toHaveAttribute("aria-expanded", "true");
   });
 
   it("restores the group and reports a failed disclosure save", async () => {
-    SetGroupCollapsed.mockRejectedValueOnce(new Error("Could not save config"));
+    SetGroupsCollapsed.mockRejectedValueOnce(new Error("Could not save config"));
     render(SidebarProjects);
     const header = screen.getByRole("button", { name: "Clients 1" });
     await fireEvent.click(header);
@@ -254,7 +252,7 @@ describe("SidebarProjects", () => {
 
   it("keeps a pending collapse when the group is reordered", async () => {
     let finish!: () => void;
-    SetGroupCollapsed.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+    SetGroupsCollapsed.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
     render(SidebarProjects);
     const header = screen.getByRole("button", { name: "Clients 1" });
     await fireEvent.click(header);
@@ -271,7 +269,7 @@ describe("SidebarProjects", () => {
     render(SidebarProjects);
     const header = screen.getByRole("button", { name: "Clients 1" });
     expect(await fireEvent.contextMenu(header)).toBe(false);
-    expect(SetGroupCollapsed).not.toHaveBeenCalled();
+    expect(SetGroupsCollapsed).not.toHaveBeenCalled();
     const menu = screen.getByRole("menu", { name: "Clients actions" });
     expect(within(menu).getAllByRole("menuitem")).toHaveLength(3);
     await fireEvent.click(within(menu).getByRole("menuitem", { name: "Add project" }));
@@ -466,7 +464,7 @@ describe("SidebarProjects", () => {
 
   it("dismisses the add menu on Escape and returns focus to the trigger", async () => {
     render(SidebarProjects);
-    const trigger = screen.getByRole("button", { name: "Add" });
+    const trigger = screen.getByRole("button", { name: "Project options" });
     await fireEvent.click(trigger);
     expect(screen.getByRole("menu")).toBeInTheDocument();
     await fireEvent.keyDown(window, { key: "Escape" });
@@ -597,9 +595,60 @@ describe("SidebarProjects", () => {
     fakeProject({ name: "web", stack: "nori", group: "clients" }),
   ];
 
-  it("creates a stack from the + menu and opens its form", async () => {
+  it("collapses groups and nested stacks in one save while keeping favorites available", async () => {
+    store.projects = stackProjects().map(p => p.name === "nori" ? { ...p, group: "clients" } : p);
+    store.groups = [...store.groups, { name: "internal", label: "Internal", position: 0 }];
     render(SidebarProjects);
-    await fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await fireEvent.click(screen.getByRole("button", { name: "web actions" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Add to Favorites" }));
+    const options = screen.getByRole("button", { name: "Project options" });
+    await fireEvent.click(options);
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Collapse all" }));
+    expect(SetGroupsCollapsed).toHaveBeenCalledExactlyOnceWith(["clients", "internal"], true);
+    expect(screen.getByRole("button", { name: "Clients 1" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "Internal 0" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getAllByRole("button", { name: "web" })).toHaveLength(1);
+    await fireEvent.click(options);
+    expect(screen.getByRole("menuitem", { name: "Collapse all" })).toBeDisabled();
+    await fireEvent.keyDown(window, { key: "Escape" });
+    await fireEvent.click(screen.getByRole("button", { name: "Clients 1" }));
+    expect(screen.getByRole("button", { name: "Expand nori" })).toHaveAttribute("aria-expanded", "false");
+    await fireEvent.click(within(screen.getByRole("region", { name: "Favorites" })).getByRole("button", { name: "web actions" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Remove from Favorites" }));
+  });
+
+  it("opens a favorite from a folded stack and removes the shortcut independently", async () => {
+    store.projects = stackProjects();
+    render(SidebarProjects);
+    expect(screen.queryByRole("region", { name: "Favorites" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "web actions" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Add to Favorites" }));
+    const favorites = within(screen.getByRole("region", { name: "Favorites" }));
+    expect(favorites.getByRole("button", { name: "web" })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem("lola.sidebar.favorite-projects")!)).toEqual(["web"]);
+    expect(screen.getAllByRole("button", { name: "web" })).toHaveLength(2);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Filter projects" }));
+    await fireEvent.input(screen.getByLabelText("Search projects"), { target: { value: "web" } });
+    expect(screen.getAllByRole("button", { name: "web" })).toHaveLength(1);
+    await fireEvent.click(screen.getByRole("button", { name: "Clear project search" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Collapse nori" }));
+    expect(screen.getAllByRole("button", { name: "web" })).toHaveLength(1);
+    const shortcut = within(screen.getByRole("region", { name: "Favorites" })).getByRole("button", { name: "web" });
+    await fireEvent.click(shortcut);
+    expect(nav.scopeNames).toEqual(["web"]);
+    await fireEvent.contextMenu(shortcut);
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Remove from Favorites" }));
+    expect(screen.queryByRole("region", { name: "Favorites" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Expand nori" }));
+    expect(screen.getByRole("button", { name: "web" })).toBeInTheDocument();
+    expect(SetProjectLayout).not.toHaveBeenCalled();
+    expect(SetProjectStack).not.toHaveBeenCalled();
+  });
+
+  it("creates a stack from the project menu and opens its form", async () => {
+    render(SidebarProjects);
+    await fireEvent.click(screen.getByRole("button", { name: "Project options" }));
     await fireEvent.click(screen.getByRole("menuitem", { name: "New stack" }));
     await fireEvent.input(within(screen.getByRole("dialog")).getByRole("textbox"), { target: { value: "Nori" } });
     await fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -620,7 +669,7 @@ describe("SidebarProjects", () => {
     ScanStackFolder.mockResolvedValue({ path: "/src/nori", suggestedLabel: "Nori", apps });
     CreateStackFromFolder.mockResolvedValue("nori");
     render(SidebarProjects);
-    await fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Project options" }));
     await fireEvent.click(screen.getByRole("menuitem", { name: "New stack" }));
     await fireEvent.click(screen.getByRole("button", { name: "Choose parent folder…" }));
     await vi.waitFor(() => expect(screen.getByRole("list", { name: "Apps in folder" })).toBeInTheDocument());
@@ -653,7 +702,7 @@ describe("SidebarProjects", () => {
     AddProjectsFromFolder.mockResolvedValue(1);
     render(SidebarProjects);
     if (group) await fireEvent.contextMenu(screen.getByRole("button", { name: "Clients 1" }));
-    else await fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    else await fireEvent.click(screen.getByRole("button", { name: "Project options" }));
     await fireEvent.click(screen.getByRole("menuitem", { name: "Add projects from folder…" }));
     const dialog = within(screen.getByRole("dialog", { name: group ? "Add projects to Clients" : "Add projects from folder" }));
     const api = await dialog.findByRole("checkbox", { name: "Include API" });

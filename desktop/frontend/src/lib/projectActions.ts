@@ -2,6 +2,7 @@ import { openProject } from "$lib/workspacenav";
 import { nav } from "./nav.svelte";
 import { store, type ProjectInfo } from "./store.svelte";
 import { talk } from "./talk.svelte";
+import { projectFavorites } from "./projectlists.svelte";
 
 export type ProjectAction = { id: string; label: string; shortcut?: string; enabled: boolean; run: () => void };
 
@@ -36,6 +37,7 @@ export function newSessionHere() {
 export function projectActions(p: ProjectInfo): ProjectAction[] {
   return [
     { id: "open", label: "Open project", shortcut: "↵", enabled: true, run: () => openProject(p.name) },
+    { id: "favorite", label: projectFavorites.names.includes(p.name) ? "Remove from Favorites" : "Add to Favorites", enabled: true, run: () => projectFavorites.toggle(p.name) },
     { id: "new", label: "New session…", shortcut: "⌘↵", enabled: !!p.path, run: () => nav.newSession(p.name) },
     { id: "shell", label: "Open shell here", shortcut: "⌘O", enabled: !!p.path, run: () => { void openShell(p.name); } },
     { id: "worktree", label: "New worktree session…", enabled: !!p.path, run: () => nav.newSession(p.name, "worktree") },

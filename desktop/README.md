@@ -245,9 +245,10 @@ current branch. **Open shell here** skips the form. Names can be changed from
 the session context menu or by clicking the terminal header's title; renaming
 does not change branch names, directories, or session IDs.
 
-**⌘K** searches projects (including repository and path), named sessions, and
-actions. Select a project to see its actions; **⌘Enter** creates a session and
-**⌘O** opens a shell there. **⌘⇧N**, the temporary-sessions **+**, and the
+**⌘K** opens or closes the command palette. Search for a project by name,
+repository, or path, or search for a session or action. **⌘L** shows or hides
+actions for the selected result. With a project selected, **⌘Enter** creates a
+session and **⌘O** opens a shell there. **⌘⇧N**, the temporary-sessions **+**, and the
 command palette open a dialog for a temporary, project-free shell: give it a
 name and optionally type a directory or use **Choose folder…**.
 Set its default directory in **Settings → General → Temporary shell directory**

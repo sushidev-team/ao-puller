@@ -7,7 +7,7 @@
     { title: "Navigation", keys: [
       ["⌘⇧G", "Git workspace / previous view"],
       ["T", "Team chores"],
-      ["⌘K", "Search projects, sessions and actions"],
+      ["⌘K", "Open or close the command palette"],
       ["⌘B", "Show or hide sidebar"],
       ["⌘N", "Show or hide right sidebar"],
       ["⌘⇧E", "Focus sessions sidebar"],
@@ -54,6 +54,8 @@
       ["Esc", "Close dialog or move focus back"],
       ["Ctrl-Q", "Release terminal keyboard focus"],
       ["⌥ + arrows", "Move projects or folders"],
+      ["⌥↓ / ⌥↑", "Next / previous command palette section"],
+      ["⌘L", "Show or hide actions for the selected palette result"],
     ] },
     { title: "Host sessions", keys: [
       ["⌘⇧H", "New SSH session"],

@@ -3,8 +3,10 @@ import { render, screen, cleanup, fireEvent } from "@testing-library/svelte";
 import CommandPalette from "./CommandPalette.svelte";
 import { store, type ProjectInfo, type SessionInfo } from "$lib/store.svelte";
 import { nav } from "$lib/nav.svelte";
+import { recentProjects } from "$lib/projectlists.svelte";
 beforeEach(() => {
  cleanup(); vi.restoreAllMocks();
+ recentProjects.remove(recentProjects.names);
  store.projects=[{name:"hlmw9",label:"Hlmw9 Website",path:"/code/website",repo:"acme/web",repoConfigured:true} as ProjectInfo];
  store.sessions=[{id:"a",title:"Investigate checkout",project:"hlmw9",worktree:"/code/website"} as SessionInfo];
  nav.openOverlay("commands");
@@ -21,6 +23,42 @@ it("opens named sessions directly", async () => {
  await fireEvent.input(screen.getByRole("combobox"),{target:{value:"checkout"}});
  await fireEvent.keyDown(screen.getByRole("combobox"),{key:"Enter"});
  expect(nav.selectedId).toBe("a"); expect(nav.focusedTerm).toBe("a"); expect(nav.overlay).toBeNull();
+});
+
+it("waits for actual mouse movement before highlighting a row under the pointer", async () => {
+  render(CommandPalette);
+  const input = screen.getByRole("combobox");
+  const [first, second, third] = screen.getAllByRole("option");
+  const parked = { clientX: 300, clientY: 120 };
+  await fireEvent.mouseMove(third, parked);
+  expect(screen.getByRole("option", { selected: true })).toBe(first);
+  expect(screen.getAllByRole("option").some(row => row.classList.contains("bg-sel"))).toBe(false);
+
+  await fireEvent.keyDown(input, { key: "ArrowDown" });
+  await fireEvent.mouseMove(third, parked);
+  expect(second).toHaveClass("bg-sel");
+  await fireEvent.mouseMove(third, { ...parked, clientX: parked.clientX + 1 });
+  expect(screen.getByRole("option", { selected: true })).toBe(third);
+  expect(third).toHaveClass("bg-sel");
+});
+
+it("opens the previous project with Enter and switches back to ordinary search when typing", async () => {
+  store.projects.push({ name: "client", label: "Client Web", path: "/code/client" } as ProjectInfo);
+  nav.scopeTo("hlmw9");
+  nav.goGit("client");
+  nav.goGit("hlmw9");
+  render(CommandPalette);
+  expect(screen.getByText("Recent projects")).toBeInTheDocument();
+  expect(screen.getAllByRole("option")[0]).toHaveTextContent("Client Web");
+  expect(screen.queryByRole("option", { name: /^Hlmw9 Website.*Project$/ })).toBeNull();
+  const input = screen.getByRole("combobox");
+  await fireEvent.input(input, { target: { value: "hlmw9" } });
+  expect(screen.queryByText("Recent projects")).toBeNull();
+  expect(screen.getByRole("option", { name: /^Hlmw9 Website.*Project$/ })).toBeInTheDocument();
+  await fireEvent.input(input, { target: { value: "" } });
+  await fireEvent.keyDown(input, { key: "Enter" });
+  expect(nav.project).toBe("client");
+  expect(JSON.parse(localStorage.getItem("lola.recent-projects")!)).toEqual(["client", "hlmw9"]);
 });
 
 it("keeps the provider-specific CodeRabbit action in command search", async () => {
@@ -52,29 +90,67 @@ it("opens the Team view and syncs the hub from the palette", async () => {
  expect(nav.view).toBe("team"); expect(nav.overlay).toBeNull();
 });
 
-it("shows only common actions until typing, then matches sessions and projects first", async () => {
+it("shows the five newest sessions before typing and searches older sessions too", async () => {
+ store.sessions = [1, 4, 2, 6, 3, 5].map(day => ({
+   id: String(day), title: `Work ${day}`, firstSeen: `2026-11-0${day}T10:00:00Z`,
+ } as SessionInfo));
  render(CommandPalette);
- expect(screen.queryByText("Go to…")).toBeNull();
- const idle = screen.getAllByRole("option").map(o => o.textContent ?? "");
- expect(idle[0]).toContain("New session");
- expect(idle.some(t => t.includes("Investigate checkout") || t.includes("Hlmw9 Website"))).toBe(false);
+ expect(screen.getByText("Latest sessions")).toBeInTheDocument();
+ const latest = screen.getAllByRole("option", {name: /Session$/});
+ expect(latest).toHaveLength(5);
+ [6, 5, 4, 3, 2].forEach((day, index) => expect(latest[index]).toHaveAccessibleName(new RegExp(`^Work ${day} `)));
+ expect(screen.getByRole("option", { name: /New session/ })).toBeInTheDocument();
  expect(screen.queryByRole("option", { name: /Doctor/ })).toBeNull();
- await fireEvent.input(screen.getByRole("combobox"),{target:{value:"o"}});
- const text = screen.getAllByRole("option").map(o => o.textContent ?? "");
- expect(text[0]).toContain("Investigate checkout");
- expect(text[1]).toContain("Hlmw9 Website");
- await fireEvent.input(screen.getByRole("combobox"),{target:{value:"Doctor"}});
- expect(screen.getByRole("option", { name: /Doctor/ })).toBeInTheDocument();
+ const input = screen.getByRole("combobox");
+ await fireEvent.input(input, {target:{value:"Work 1"}});
+ expect(screen.getByRole("option", { name: /Work 1/ })).toBeInTheDocument();
+ await fireEvent.input(input, {target:{value:""}});
+ await fireEvent.keyDown(input, {key:"Enter"});
+ expect(nav.selectedId).toBe("6");
 });
 
-it("shows the selected entry's actions in an options panel on ⌘K", async () => {
+it("jumps to the first result of adjacent visible sections with Option and the arrow keys", async () => {
+  store.sessions.push({ id: "b", title: "Checkout two" } as SessionInfo);
+  render(CommandPalette);
+  const input = screen.getByRole("combobox");
+  const selected = () => screen.getByRole("option", { selected: true });
+  const arrow = (key: string, altKey = true) => fireEvent.keyDown(input, { key, altKey });
+  // The empty palette has sessions and actions, without a recent project.
+  await arrow("ArrowDown");
+  expect(selected()).toHaveTextContent("New session");
+  await arrow("ArrowUp");
+  expect(selected()).toHaveTextContent("Investigate checkout");
+  // Searching adds a Projects section between Sessions and Actions.
+  await fireEvent.input(input, { target: { value: "o" } });
+  await arrow("ArrowDown", false);
+  expect(selected()).toHaveTextContent("Checkout two");
+  await arrow("ArrowDown");
+  expect(selected()).toHaveTextContent("Hlmw9 Website");
+  expect(selected()).toHaveTextContent(/Project$/);
+  await arrow("ArrowDown");
+  const firstAction = selected();
+  expect(firstAction).toHaveTextContent(/Action$/);
+  await arrow("ArrowDown");
+  expect(selected()).toBe(firstAction);
+  await arrow("ArrowUp");
+  await arrow("ArrowUp");
+  expect(selected()).toHaveTextContent("Investigate checkout");
+  await arrow("ArrowUp");
+  expect(selected()).toHaveTextContent("Investigate checkout");
+});
+
+it("toggles the selected entry's actions with ⌘L and closes the whole palette with ⌘K", async () => {
  render(CommandPalette);
  await fireEvent.input(screen.getByRole("combobox"),{target:{value:"checkout"}});
- await fireEvent.keyDown(screen.getByRole("combobox"),{key:"k",metaKey:true});
+ await fireEvent.keyDown(screen.getByRole("combobox"),{key:"l",metaKey:true});
  expect(screen.getByRole("menu", { name: /Investigate checkout actions/ })).toBeInTheDocument();
  expect(screen.getByRole("menuitem", { name: /Open session/ })).toBeInTheDocument();
- await fireEvent.keyDown(screen.getByRole("combobox",{name:"Search for actions"}),{key:"k",metaKey:true});
+ await fireEvent.keyDown(screen.getByRole("combobox",{name:"Search for actions"}),{key:"l",metaKey:true});
  expect(screen.queryByRole("menu")).toBeNull();
+ expect(screen.getByRole("combobox")).toHaveValue("checkout");
+ await fireEvent.keyDown(screen.getByRole("button",{name:/Actions/}),{key:"l",metaKey:true});
+ await fireEvent.keyDown(screen.getByRole("combobox",{name:"Search for actions"}),{key:"k",metaKey:true});
+ expect(nav.overlay).toBeNull();
 });
 
 it("keeps Tab inside the dialog and exposes the active action", async () => {
@@ -85,7 +161,7 @@ it("keeps Tab inside the dialog and exposes the active action", async () => {
  expect(shift).toBe(false);
  expect(screen.getByRole("button", { name: /Actions/ })).toHaveFocus();
  await fireEvent.input(input, { target: { value: "checkout" } });
- await fireEvent.keyDown(input, { key: "k", metaKey: true });
+ await fireEvent.keyDown(input, { key: "l", metaKey: true });
  const box = screen.getByRole("combobox", { name: "Search for actions" });
  expect(box.getAttribute("aria-activedescendant")).toBe("command-option-0");
  expect(document.getElementById("command-option-0")).toBeInTheDocument();

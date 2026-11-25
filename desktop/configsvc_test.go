@@ -870,6 +870,24 @@ func TestSetGroupCollapsedPersists(t *testing.T) {
 	}
 }
 
+func TestSetGroupsCollapsedTogether(t *testing.T) {
+	path := writeTestConfig(t, minimalConfig+"\n[[group]]\nname = \"a\"\n[[group]]\nname = \"b\"\n")
+	s := &ConfigService{}
+	if err := s.SetGroupsCollapsed([]string{"a", "b"}, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetGroupsCollapsed([]string{"a", "missing"}, false); err == nil {
+		t.Fatal("expected stale group to fail the whole write")
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Groups[0].Collapsed || !cfg.Groups[1].Collapsed {
+		t.Fatal("expected both groups to remain collapsed")
+	}
+}
+
 func TestSetProjectLayoutReordersAndFiles(t *testing.T) {
 	path := writeTestConfig(t, twoProjectConfig)
 	s := &ConfigService{}

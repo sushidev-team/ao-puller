@@ -5,6 +5,7 @@
 
 import { Events } from "@wailsio/runtime";
 import { SvelteMap } from "svelte/reactivity";
+import { removeListedProjects } from "./projectlists.svelte";
 import { sandboxLogin } from "$lib/sandboxlogin.svelte";
 import { DaemonService, ConfigService, TermService, TalkService, type ProjectLayoutDTO, type StackFolderAppDTO } from "@bindings/desktop";
 import type {
@@ -429,7 +430,10 @@ class Store {
 
   removeProject(name: string) {
     const project = this.projectByName(name);
-    return this.act(() => ConfigService.RemoveProject(name), `removed ${project ? displayName(project) : name}`);
+    return this.act(async () => {
+      await ConfigService.RemoveProject(name);
+      removeListedProjects([name]);
+    }, `removed ${project ? displayName(project) : name}`);
   }
 
   addGroup(label: string) {
@@ -453,19 +457,23 @@ class Store {
     return saved;
   }
 
-  setGroupCollapsed(name: string, collapsed: boolean) {
+  setGroupsCollapsed(names: string[], collapsed: boolean) {
+    if (!names.length) return;
     const choice = { collapsed };
-    this.pendingDisclosures.set(name, choice);
+    for (const name of names) this.pendingDisclosures.set(name, choice);
     return this.saveSidebar(async () => {
-      if (this.pendingDisclosures.get(name) !== choice) return;
+      const pending = names.filter(name => this.pendingDisclosures.get(name) === choice);
+      if (!pending.length) return;
       try {
-        await ConfigService.SetGroupCollapsed(name, collapsed);
-        this.groups = this.groups.map(g => g.name === name ? { ...g, collapsed } : g);
+        await ConfigService.SetGroupsCollapsed(pending, collapsed);
+        this.groups = this.groups.map(g => pending.includes(g.name) ? { ...g, collapsed } : g);
       } catch (err) {
         this.setFlash(String(err), "bad");
         await this.refresh();
       } finally {
-        if (this.pendingDisclosures.get(name) === choice) this.pendingDisclosures.delete(name);
+        for (const name of pending) {
+          if (this.pendingDisclosures.get(name) === choice) this.pendingDisclosures.delete(name);
+        }
       }
     });
   }
@@ -486,8 +494,12 @@ class Store {
   }
   /** Removes a stack and every member not in keep; kept members stand alone. */
   removeStack(stack: string, keep: string[]) {
+    const removed = this.projects.filter(p => p.stack === stack && !keep.includes(p.name)).map(p => p.name);
     return this.act(
-      () => ConfigService.RemoveStack(stack, keep),
+      async () => {
+        await ConfigService.RemoveStack(stack, keep);
+        removeListedProjects([stack, ...removed]);
+      },
       keep.length ? `stack removed, kept ${keep.length} project${keep.length === 1 ? "" : "s"}` : "stack removed",
     );
   }

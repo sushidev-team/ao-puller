@@ -3,6 +3,7 @@
   import GlyphIcon from "$lib/components/GlyphIcon.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { projectActions } from "$lib/projectActions";
+  import { projectFavorites } from "$lib/projectlists.svelte";
   import { matchesSearch, searchMatch } from "$lib/search";
   import SearchHighlight from "./SearchHighlight.svelte";
   import { onDestroy, tick } from "svelte";
@@ -72,6 +73,7 @@
   const rows = $derived(pending ?? buildRows(store.projects, store.groups));
   const members = $derived(stackMembers(store.projects));
   const stacks = $derived(store.projects.filter(isStack));
+  const favorites = $derived(projectFavorites.names.map(name => store.projectByName(name)).filter(p => p !== undefined));
   const stackDisclosureKey = "lola.sidebar.collapsed-stacks";
   function readCollapsedStacks(): string[] {
     try {
@@ -80,13 +82,27 @@
     } catch { return []; }
   }
   let collapsedStacks = $state(readCollapsedStacks());
+  const openGroups = $derived(store.groups.filter(g => !store.groupCollapsed(g.name)));
+  const canCollapse = $derived(openGroups.length > 0 || stacks.some(p => !collapsedStacks.includes(p.name)));
+
+  function saveCollapsedStacks(names: string[]) {
+    collapsedStacks = names;
+    try { localStorage.setItem(stackDisclosureKey, JSON.stringify(names)); } catch { /* Keep the live choice. */ }
+  }
+
+  function collapseAll() {
+    closeAddMenu(true);
+    query = "";
+    filterOpen = false;
+    saveCollapsedStacks(stacks.map(p => p.name));
+    void store.setGroupsCollapsed(openGroups.map(g => g.name), true);
+  }
 
   function toggleStack(name: string) {
     if (suppressClick) return;
-    collapsedStacks = collapsedStacks.includes(name)
+    saveCollapsedStacks(collapsedStacks.includes(name)
       ? collapsedStacks.filter(stack => stack !== name)
-      : [...collapsedStacks, name];
-    try { localStorage.setItem(stackDisclosureKey, JSON.stringify(collapsedStacks)); } catch { /* Keep the live choice. */ }
+      : [...collapsedStacks, name]);
   }
 
   // Stacks use a drawn layers icon below, sharing the repository dots' poll
@@ -121,7 +137,7 @@
     rowMenu = null;
     addTrigger = e.currentTarget as HTMLElement;
     const r = addTrigger.getBoundingClientRect();
-    addMenu = { x: Math.max(4, Math.min(r.left, window.innerWidth - 228)), y: Math.max(4, Math.min(r.bottom + 4, window.innerHeight - 156)) };
+    addMenu = { x: r.left, y: r.bottom + 4 };
   }
 
   function openBackgroundMenu(e: MouseEvent) {
@@ -130,10 +146,14 @@
     e.preventDefault();
     rowMenu = null;
     addTrigger = searchInput ?? (e.currentTarget as HTMLElement);
-    addMenu = {
-      x: Math.max(4, Math.min(e.clientX, window.innerWidth - 228)),
-      y: Math.max(4, Math.min(e.clientY, window.innerHeight - 156)),
-    };
+    addMenu = { x: e.clientX, y: e.clientY };
+  }
+
+  function placeProjectMenu(node: HTMLElement, point: { x: number; y: number }) {
+    const rect = node.getBoundingClientRect();
+    node.style.left = `${Math.max(4, Math.min(point.x, window.innerWidth - rect.width - 4))}px`;
+    node.style.top = `${Math.max(4, Math.min(point.y, window.innerHeight - rect.height - 4))}px`;
+    node.querySelector("button")?.focus();
   }
 
   function closeAddMenu(refocus = false) {
@@ -537,7 +557,7 @@
 
   function toggleGroup(name: string, collapsed: boolean) {
     if (suppressClick) return;
-    void store.setGroupCollapsed(name, !collapsed);
+    void store.setGroupsCollapsed([name], !collapsed);
   }
 
   // --- keyboard arranging -------------------------------------------------------
@@ -717,6 +737,19 @@
 {/snippet}
 
 <nav class="min-h-full min-w-0 px-3 pt-3" aria-label="Projects" oncontextmenu={openBackgroundMenu}>
+  {#if favorites.length && !query.trim()}
+    <section class="mb-3" aria-label="Favorites">
+      <h2 class="label flex h-6 items-center px-2 text-[11px]! text-faint">Favorites</h2>
+      <ul>
+        {#each favorites as p (p.name)}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <li oncontextmenu={(e) => openRowMenu(e, p.name)}>
+            {@render projectRow(p, "", -1)}
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
   <div class="flex h-6 items-center px-2">
     <h2 class="label text-[11px]! text-faint">Projects</h2>
     <Button
@@ -732,10 +765,11 @@
       size="xs"
       icon
       class="opacity-0 transition-opacity group-hover/side:opacity-100 focus-visible:opacity-100"
-      title="add a project, a group or a stack"
-      aria-label="Add"
+      title="Project options"
+      aria-label="Project options"
+      aria-expanded={!!addMenu}
       aria-haspopup="menu"
-      onclick={openAddMenu}><Icon name="plus" size={14} /></Button
+      onclick={openAddMenu}><Icon name="ellipsis" size={14} /></Button
     >
   </div>
 
@@ -864,8 +898,8 @@
        surface underneath. Same shape as the session context menu. -->
   <div class="fixed inset-0 z-40" role="presentation" onclick={() => closeAddMenu()}></div>
   <div
-    class="fixed z-50 w-56 max-w-[calc(100vw-8px)] rounded-lg border border-edge bg-panel p-1 shadow-xl"
-    style="left:{addMenu.x}px;top:{addMenu.y}px"
+    class="fixed z-50 max-h-[calc(100vh-8px)] w-56 max-w-[calc(100vw-8px)] overflow-auto rounded-lg border border-edge bg-panel p-1 shadow-xl"
+    use:placeProjectMenu={addMenu}
     role="menu"
   >
     <MenuItem
@@ -890,6 +924,8 @@
         dialog = { mode: "stack", name: "", value: "" };
       }}>New stack</MenuItem
     >
+    <div class="my-1 border-t border-edge"></div>
+    <MenuItem disabled={!canCollapse} onclick={collapseAll}>Collapse all</MenuItem>
   </div>
 {/if}
 

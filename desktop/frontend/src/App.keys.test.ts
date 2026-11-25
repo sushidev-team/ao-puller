@@ -97,6 +97,19 @@ afterEach(() => {
 });
 
 describe("project workspace toolbar", () => {
+  it("routes native ⌘K to the palette and ⌘L to the selected result's actions", async () => {
+    await mount([plain(A)]);
+    chord("commands");
+    expect(screen.getByRole("dialog", { name: /Search projects/ })).toBeInTheDocument();
+    chord("ssh-talk");
+    expect(screen.getByRole("combobox", { name: "Search for actions" })).toBeInTheDocument();
+    chord("commands");
+    expect(nav.overlay).toBeNull();
+    chord("commands");
+    expect(screen.queryByRole("combobox", { name: "Search for actions" })).toBeNull();
+    chord("commands");
+    expect(nav.overlay).toBeNull();
+  });
   it("closes Go To and opens the last Git repository when there is no current project", async () => {
     await mount([]);
     store.projects = [{name:'p',path:'/repo'},{name:'other',path:'/other'}] as typeof store.projects;

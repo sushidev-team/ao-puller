@@ -474,6 +474,13 @@ export function SetGroupCollapsed(name: string, collapsed: boolean): $Cancellabl
 }
 
 /**
+ * SetGroupsCollapsed saves the requested folder disclosures with one config reload.
+ */
+export function SetGroupsCollapsed(names: string[] | null, collapsed: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2131906074, names, collapsed);
+}
+
+/**
  * SetLinearAgentSecret stores the OAuth client secret (kind "client") or the
  * webhook signing secret (kind "webhook") in the Keychain under the service the
  * config names (its default when none). Write-only, like SetLinearKey: it is
