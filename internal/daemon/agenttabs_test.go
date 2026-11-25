@@ -97,3 +97,51 @@ func TestAgentTabReadsOnlyItsConversation(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectShellCanHostAnAgentTab(t *testing.T) {
+	nat := &fakeNative{}
+	cfg := nativeTestConfig(nativePoll("p1"))
+	p := cfg.ProjectByName("p1")
+	cfg.Defaults.Agent = "codex"
+	p.Agent = ""
+	d := newTestDaemon(t, cfg, &linear.Fake{}, nat)
+	owner := session.Session{ID: "shell", Source: "native", Project: "p1", Agentless: true,
+		Kind: session.KindLocal, Location: "main", Worktree: t.TempDir()}
+	d.sessions.Upsert(owner)
+	result, err := d.handleOpenManual(t.Context(), protocol.OpenManualArgs{
+		ParentSession: owner.ID, Location: runtime.LocationAgentTab,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, ok := d.sessions.Get(owner.ID); !ok || !s.IsAgentless() {
+		t.Fatal("shell was replaced")
+	}
+	if tab, ok := d.sessions.Get(result.SessionID); !ok || tab.Agent != "codex" || tab.AgentTabParent != owner.ID {
+		t.Fatalf("wrong agent tab: %+v", tab)
+	}
+	if r, err := d.handleCloseExitedTemporary(t.Context(), owner.ID); err != nil || r.Removed {
+		t.Fatalf("shell with an agent tab was retired: %+v, %v", r, err)
+	}
+	owner.Location = "checkout"
+	if kind := agentTabKind(owner, cfg); kind != "codex" {
+		t.Fatalf("checkout agent = %q", kind)
+	}
+	owner.Kind, owner.Location = session.KindPR, ""
+	if kind := agentTabKind(owner, cfg); kind != "codex" {
+		t.Fatalf("worktree agent = %q", kind)
+	}
+	p.Agent = "opencode"
+	if agentTabKind(owner, cfg) != "" {
+		t.Fatal("offered an unsupported conversation")
+	}
+	p.Agent, p.Sandbox = "claude", config.SandboxDocker
+	if agentTabKind(owner, cfg) != "" {
+		t.Fatal("sandboxed project offered a host agent on a shell")
+	}
+	p.Sandbox = ""
+	owner.Kind, owner.Location = session.KindLocal, "temporary"
+	if agentTabKind(owner, cfg) != "" {
+		t.Fatal("temporary shell offered an agent tab")
+	}
+}

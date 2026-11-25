@@ -18,15 +18,30 @@ import (
 
 var errAgentTabsOpen = errors.New("close the other agent tabs using this checkout first")
 
-func agentTabOffered(s session.Session, p *config.Project) bool {
+// An agent lends its launch environment to a second tab. A checkout shell
+// has no agent to inherit, so its first tab follows the current project config.
+func agentTabKind(s session.Session, cfg *config.Config) string {
+	p := cfg.ProjectByName(s.Project)
 	if p == nil || p.IsStack() || s.Source != "native" || s.Stack || s.GoalManaged() || s.BestOf != "" ||
-		s.Location == runtime.LocationSSH || s.IsAgentless() || !agent.Caps(agent.Parse(s.Agent)).Feed {
-		return false
+		s.Location == runtime.LocationSSH {
+		return ""
 	}
-	if s.Sandbox == config.SandboxDocker {
-		return s.GitPin != nil && s.GitPin.Valid()
+	kind := agent.Parse(s.Agent)
+	if s.IsAgentless() {
+		checkout := s.Kind == session.KindPR || s.Kind == session.KindManual ||
+			s.Kind == session.KindLocal && (s.Location == "main" || s.Location == "checkout")
+		if !checkout || p.Sandboxed() || s.Sandbox != "" {
+			return ""
+		}
+		kind = agent.Parse(cfg.AgentForProject(s.Project))
 	}
-	return s.Sandbox == "" && s.GitPin == nil
+	if !agent.Caps(kind).Feed {
+		return ""
+	}
+	if s.Sandbox == "" && s.GitPin == nil || s.Sandbox == config.SandboxDocker && s.GitPin != nil && s.GitPin.Valid() {
+		return kind.String()
+	}
+	return ""
 }
 
 // A blank field on a record recovered by adoption does not prove a host
@@ -90,15 +105,16 @@ func (d *Daemon) openAgentTab(ctx context.Context, parent string) (protocol.Open
 	d.mu.Lock()
 	nat, health := d.native, d.runtimeHealth
 	p := d.cfg.ProjectByName(owner.Project)
-	offered := agentTabOffered(owner, p)
+	kind := agentTabKind(owner, d.cfg)
 	var project config.Project
-	if offered {
+	if kind != "" {
 		project = *p
 	}
 	d.mu.Unlock()
-	if !offered || nat == nil {
+	if kind == "" || nat == nil {
 		return protocol.OpenData{}, errors.New("agent tabs require a supported checkout with a Conversation-capable agent")
 	}
+	owner.Agent = kind
 	worktree := sessionWorktree(d.home, owner)
 	dir, err := filepath.EvalSymlinks(worktree)
 	if err != nil {

@@ -95,6 +95,9 @@ it("keeps options under one line, with a name and the agent inside", async () =>
 it("shell hides the prompt", async () => {
   const open = vi.spyOn(store,"openManual").mockResolvedValue(undefined);
   render(NewSession);
+  expect(screen.getByRole("button", {name:"Options"})).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("combobox", {name:"Location"})).toBeVisible();
+  expect(screen.queryByRole("combobox", {name:"Base branch"})).toBeNull();
   await fireEvent.input(box(), {target:{value:"forget this"}});
   await fireEvent.change(screen.getByLabelText("Run"), {target:{value:"shell"}});
   expect(box()).toBeNull();

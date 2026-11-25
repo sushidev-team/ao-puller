@@ -51,7 +51,7 @@
   $effect(() => {
     for (const tab of preview.tabs) {
       const request = tab.request;
-      if (request.external) continue;
+      if (request.external || !request.url) continue;
       const previous = serverGroups.get(request);
       const group = previous ? groups.find(g => g.name === previous.name)
         : groups.find(g => isPreviewDevServer(request.url, g.urls));
@@ -80,7 +80,7 @@
   const dimensions = $derived(page && "viewportSize" in page ? page.viewportSize() : { width: pageWidth, height: pageHeight });
   const target = $derived(toolsOpen && page && "debugTarget" in page ? page.debugTarget() : undefined);
   let toggle = $state<HTMLButtonElement>();
-  const label = (tab: OpenPreviewTab) => tab.title || tab.documentTitle || devUrlLabel(tab.currentURL);
+  const label = (tab: OpenPreviewTab) => tab.title || tab.documentTitle || devUrlLabel(tab.currentURL) || "New tab";
   const tabId = (tab: OpenPreviewTab) => `preview-tab-${tab.id}`;
 
   let addressTab = $state<number | null>(null);
@@ -101,7 +101,8 @@
     if (place && place.app === undefined && !current.request.external) return;
     return place;
   });
-  const addressOf = (p: PreviewPlace) => resolvePlace(p, groups, current.currentURL);
+  const addressBase = $derived(current?.currentURL || current?.addressBase || servers[0]);
+  const addressOf = (p: PreviewPlace) => resolvePlace(p, groups, addressBase);
   const matchesPage = (p: PreviewPlace) => !!currentPlace && p.app === currentPlace.app && p.address === currentPlace.address;
   const bookmarked = $derived(places.bookmarks.some(matchesPage));
   const query = $derived(draft === current?.currentURL ? "" : draft.trim().toLowerCase());
@@ -160,7 +161,7 @@
   function goToAddress(e: SubmitEvent) {
     e.preventDefault();
     if (!current || !editing) return;
-    const url = previewAddress(draft, current.currentURL, servers);
+    const url = previewAddress(draft, addressBase, servers);
     if (!url) {
       addressError = "Enter a website address or a page path.";
       addressInput?.focus();
@@ -175,12 +176,12 @@
     const sameBrowser = external && current.request.external;
     preview.visit(current, url, back || sameBrowser ? "replace" : "push");
     current.canGoBackInFrame = false;
-    if (sameBrowser || (!external && !current.request.external && new URL(url).origin === new URL(current.request.url).origin)) {
+    if (page && (sameBrowser || (!external && !current.request.external && new URL(url).origin === new URL(current.request.url).origin))) {
       page.navigatePage(url);
     } else {
       // A different stack member has its own login store and prepared flows.
       // Mount a fresh preview, carrying only the reviewer's viewport choice.
-      const device = "device" in page ? page.device() : undefined;
+      const device = page && "device" in page ? page.device() : undefined;
       current.request = { sessionId: current.request.sessionId, url, ...(external ? { external } : device ? { prep: { device } } : {}) };
       current.favicon = undefined;
       current.title = "";
@@ -217,14 +218,19 @@
     }
   }
   function openServer(url: string) {
+    if (!current.currentURL) {
+      visitSaved(url);
+      return;
+    }
     addressTab = null;
     preview.open(current.request.sessionId, url);
     void focusPage();
   }
 
   // The port distinguishes servers; on the same server the route distinguishes pages.
-  const origins = $derived(new Set(preview.tabs.map(t => new URL(t.currentURL).origin)));
+  const origins = $derived(new Set(preview.tabs.filter(t => t.currentURL).map(t => new URL(t.currentURL).origin)));
   function subtitle(tab: OpenPreviewTab) {
+    if (!tab.currentURL) return "";
     const url = new URL(tab.currentURL);
     const route = url.pathname + url.search + url.hash;
     return origins.size === 1 && route !== "/" ? route : devUrlLabel(tab.currentURL);
@@ -291,6 +297,11 @@
     // AppKit owns ⌘L even inside a focused, cross-origin frame. Outside
     // Preview the same menu item routes to the SSH conversation.
     if (action === "ssh-talk") { void editAddress(); return; }
+    if (action === "new-shell" || (action === "preview-duplicate" && !current.currentURL)) {
+      preview.openBlank();
+      void editAddress();
+      return;
+    }
     // Keep unrelated app shortcuts from dismissing a partially typed URL.
     if (editing) {
       if (action === "close-tab") void dismissAddress();
@@ -303,14 +314,6 @@
         const page = pages[current.id];
         const viewport = page && "device" in page ? page.device() : current.request.prep?.device;
         preview.duplicate(viewport);
-        void focusPage();
-        break;
-      }
-      case "new-shell": {
-        // Open the advertised address for this server, even after in-page navigation.
-        const origin = new URL(current.currentURL).origin;
-        const url = groups.flatMap(g => g.urls).find(url => new URL(url).origin === origin);
-        preview.open(current.request.sessionId, url ?? origin, { external: current.request.external });
         void focusPage();
         break;
       }
@@ -348,7 +351,7 @@
       <button bind:this={addressButton} type="button" class="address-bar no-drag" aria-label="Edit preview address"
         aria-keyshortcuts="Meta+l" aria-haspopup="dialog" title={current.currentURL} onclick={editAddress}>
         <Icon name="globe" size={15} />
-        <span class="min-w-0 flex-1 truncate text-left text-ink">{current.currentURL}</span>
+        <span class="min-w-0 flex-1 truncate text-left text-ink">{current.currentURL || "Enter an address"}</span>
         <kbd class="shrink-0 text-xs max-sm:hidden">⌘L</kbd>
       </button>
       <span aria-label="Preview viewport" class="shrink-0 font-mono text-xs tabular-nums text-faint">{Math.round(dimensions.width || 0)} × {Math.round(dimensions.height || 0)} px</span>
@@ -368,14 +371,16 @@
             {#each preview.tabs as tab, i (tab.id)}
               {@const title = label(tab)}
               {@const address = subtitle(tab)}
-              <div role="presentation" class="page-row group" class:selected={current === tab}>
-                <button type="button" id={tabId(tab)} role="tab" aria-label={title} aria-selected={current === tab} aria-describedby={address !== title ? tabId(tab) + "-address" : undefined} aria-controls={'preview-page-' + tab.id}
-                  tabindex={current === tab ? 0 : -1} title={title === address ? tab.currentURL : title + "\n" + tab.currentURL}
+              <div role="presentation" class="page-row group" class:selected={current === tab}
+                onmousedown={e => { if (e.button === 1) e.preventDefault(); }}
+                onauxclick={e => { if (e.button === 1) { e.preventDefault(); void closeTab(i); } }}>
+                <button type="button" id={tabId(tab)} role="tab" aria-label={title} aria-selected={current === tab} aria-describedby={address && address !== title ? tabId(tab) + "-address" : undefined} aria-controls={'preview-page-' + tab.id}
+                  tabindex={current === tab ? 0 : -1} title={tab.currentURL && (title === address ? tab.currentURL : title + "\n" + tab.currentURL)}
                   class="page-tab" onclick={() => select(i)} onkeydown={(e) => onTabKey(e, i)}>
                   <PreviewTabIcon src={tab.favicon} />
                   <span class="min-w-0">
                     <span class="page-title">{title}</span>
-                    {#if address !== title}<span id={tabId(tab) + "-address"} class="page-address">{address}</span>{/if}
+                    {#if address && address !== title}<span id={tabId(tab) + "-address"} class="page-address">{address}</span>{/if}
                   </span>
                 </button>
                 <Button size="xs" icon aria-label={`Close ${title}`} title="Close tab · ⌘W" tabindex={current === tab ? 0 : -1}
@@ -395,7 +400,7 @@
           <!-- Keep parked frames laid out. display:none resets iframe scroll in Chromium. -->
           {#each preview.tabs as tab (tab.id)}
             <div role="tabpanel" tabindex="-1" id={'preview-page-' + tab.id} aria-labelledby={tabId(tab)} class="absolute inset-0" style:visibility={tab === current ? undefined : "hidden"} aria-hidden={tab !== current} inert={tab !== current}>
-              {#if tab.visited}
+              {#if tab.visited && tab.request.url}
                 {#key tab.request}
                   {#if tab.request.external}
                     <ExternalPreview {tab} active={preview.visible && current === tab && !editing && !(compact && expanded)}
@@ -451,7 +456,7 @@
             <h3 class="px-1.5 text-sm font-medium text-faint">{group.label || "Dev servers"}</h3>
             <div class="flex min-w-0 flex-wrap gap-1">
               {#each group.urls as url (url)}
-                {@const action = `Open ${devUrlLabel(url)} in a new tab`}
+                {@const action = current.currentURL ? `Open ${devUrlLabel(url)} in a new tab` : `Open ${devUrlLabel(url)}`}
                 <Button size="xs" class="max-w-full font-mono!" title={action} aria-label={action} onclick={() => openServer(url)}>
                   <Icon name="plus" size={12} /><span class="truncate">{devUrlLabel(url)}</span>
                 </Button>

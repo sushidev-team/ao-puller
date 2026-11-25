@@ -40,12 +40,21 @@ func isLocalShell(s session.Session) bool {
 // borrowed-directory shell whose primary and auxiliary tmux sessions are ALL
 // gone. The command keeps its original name for existing clients.
 func (d *Daemon) handleCloseExitedTemporary(ctx context.Context, id string) (protocol.KillData, error) {
+	lock := d.ckptLock(id)
+	// The observer can retry next pass if a tab is being provisioned.
+	if !lock.TryLock() {
+		return protocol.KillData{Removed: false}, nil
+	}
+	defer lock.Unlock()
 	s, ok := d.sessions.Get(id)
 	if !ok {
 		return protocol.KillData{Removed: true}, nil
 	}
 	if !isLocalShell(s) {
 		return protocol.KillData{}, errors.New("session is not a local shell")
+	}
+	if d.hasAgentTabs(id) {
+		return protocol.KillData{Removed: false}, nil
 	}
 	d.mu.Lock()
 	nat, list := d.native, d.listTmuxSessions

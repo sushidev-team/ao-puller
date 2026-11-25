@@ -935,7 +935,7 @@ func (d *Daemon) sessionsData() protocol.SessionsData {
 			Title:           s.DisplayTitle(),
 			Location:        s.Location,
 			AgentTabParent:  s.AgentTabParent,
-			CanOpenAgentTab: agentTabOffered(s, cfg.ProjectByName(s.Project)),
+			CanOpenAgentTab: agentTabKind(s, cfg) != "",
 
 			Branch:    s.Branch,
 			Agent:     agent.Parse(s.Agent).String(), // "" (legacy) reads as claude

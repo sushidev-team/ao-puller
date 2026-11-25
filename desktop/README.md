@@ -239,11 +239,20 @@ case for case; change both together.
 ### Custom sessions and quick navigation
 
 Use **New session…** on a project, its sidebar actions menu, or **C** to
-create a named agent or shell session. Choose **New worktree** to create a
-branch, or **Main checkout** to use the project's existing directory and
-current branch. **Open shell here** skips the form. Names can be changed from
+create an agent or shell session. **Location** selects the project's main
+checkout or a new worktree. A worktree can use an existing branch or create
+one from the project default. To choose a different starting point for a new
+branch, open **Options → Base branch**. **Open shell here** skips the form. Names can be changed from
 the session context menu or by clicking the terminal header's title; renaming
 does not change branch names, directories, or session IDs.
+
+For a quick preview, choose **Start dev and preview…** from the project menu
+and select the main checkout or a branch. Lola reuses a running server in that
+checkout or starts the project's dev commands, then opens the reported address
+in the regular desktop preview. Sending preview annotations from a shell uses
+an agent tab in that checkout or starts one with the project's configured agent.
+You can also choose **+ → New agent conversation** in the session tab bar. The session’s Dev panel
+shows server controls and output, and **Open preview** returns to the page.
 
 **⌘K** opens or closes the command palette. Search for a project by name,
 repository, or path, or search for a session or action. **⌘L** shows or hides

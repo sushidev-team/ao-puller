@@ -8,7 +8,7 @@
 
 import type { Attachment } from "./composerpaste";
 import { SvelteMap, SvelteSet, createSubscriber } from "svelte/reactivity";
-import { SSHService } from "@bindings/desktop";
+import { DaemonService, SSHService } from "@bindings/desktop";
 import { pushSource } from "./pushsource";
 import { ViewRetention } from "./viewretention";
 import type { SSHTimelineData } from "@bindings/internal/protocol";
@@ -17,6 +17,7 @@ import { nav } from "./nav.svelte";
 import { confirm } from "./confirm.svelte";
 import { terms, AGENT, SSH, isViewTab } from "./terms.svelte";
 import { changesOffered, conversationOffered, isAgentless, stripCells, type StripCell } from "./sessionview";
+import { displayFor } from "./theme";
 import { landingFor, nextWaiting } from "./queue";
 import { reviewWorkspace } from "./reviewworkspace.svelte";
 import { AGENT_DEST } from "./composer";
@@ -679,24 +680,62 @@ class SSHStore {
 
   // --- the session's views ---------------------------------------------------
 
-  stripMembers(s: SessionInfo): SessionInfo[] {
+  startingAgentTabs = new SvelteMap<string, Promise<string | undefined>>();
+  async startAgentTab(s: SessionInfo) {
+    const parent = s.agentTabParent || s.id;
+    const pending = this.startingAgentTabs.get(parent);
+    if (pending) return pending;
+    const owner = store.sessionById(parent);
+    if (!owner?.canOpenAgentTab) return;
+    const launch = store.openManual({ location: "agent-tab", parentSession: parent, project: owner.project,
+      branch: "", agent: true, agentKind: isAgentless(owner) ? undefined : owner.agent }).then(result => result?.sessionId);
+    this.startingAgentTabs.set(parent, launch);
+    try {
+      return await launch;
+    } finally {
+      this.startingAgentTabs.delete(parent);
+    }
+  }
+
+  async previewFeedbackTarget(id: string) {
+    const source = store.sessionById(id);
+    if (!source) return id;
+    if (!isAgentless(source)) {
+      if (displayFor(source.agentState) === "gone") {
+        const revived = await store.revive(id);
+        if (!revived) return;
+      }
+      return id;
+    }
+    // A previous send may have opened a tab before the roster refresh arrived.
+    const { sessions } = await DaemonService.Sessions();
+    const agents = this.stripMembers(source, sessions ?? []).filter(tab => !isAgentless(tab) &&
+      ["working", "idle", "needs_you"].includes(displayFor(tab.agentState)));
+    const existing = agents.find(tab => tab.id === nav.focusedTerm) ?? agents[0];
+    if (existing) return existing.id;
+    if (!source.canOpenAgentTab) throw new Error("This checkout cannot start an agent for preview feedback.");
+    return this.startAgentTab(source);
+  }
+
+  stripMembers(s: SessionInfo, sessions = store.sessions): SessionInfo[] {
     const parent = s.agentTabParent || s.id;
     const owner = store.sessionById(parent);
     if (!owner) return [s];
-    const children = store.sessions.filter(member => member.agentTabParent === parent)
+    const children = sessions.filter(member => member.agentTabParent === parent)
       .sort((a, b) => String(a.firstSeen).localeCompare(String(b.firstSeen)) || a.id.localeCompare(b.id));
     return [owner, ...children];
   }
 
   stripTabs(s: SessionInfo, members: SessionInfo[]) {
     const views: { owner: string; cell: StripCell; label: string }[] = [];
-    for (const [index, member] of members.entries()) {
+    for (const member of members) {
       if (conversationOffered(member)) views.push({
         owner: member.id, cell: { kind: "conversation", key: "conversation" },
-        label: index ? `Conversation ${index + 1}` : "Conversation",
+        label: views.length ? `Conversation ${views.length + 1}` : "Conversation",
       });
     }
-    if (isAgentless(s)) views.push({ owner: s.id, cell: { kind: "terminal", key: "terminal" }, label: "Shell" });
+    const owner = members[0] ?? s;
+    if (isAgentless(owner)) views.push({ owner: owner.id, cell: { kind: "terminal", key: "terminal" }, label: "Shell" });
 
     const machines = members.flatMap(member =>
       stripCells(member, terms.shellsFor(member.id)).machines.map(cell => ({
@@ -723,7 +762,8 @@ class SSHStore {
     store.askKill(id, undefined, { onRemoved: () => {
       if (nav.focusedTerm === id) {
         nav.openSession(parent);
-        this.selectCell(parent, { key: "conversation", kind: "conversation" });
+        const shell = isAgentless(store.sessionById(parent) ?? {});
+        this.selectCell(parent, shell ? { key: "terminal", kind: "terminal" } : { key: "conversation", kind: "conversation" });
       }
     } });
   }

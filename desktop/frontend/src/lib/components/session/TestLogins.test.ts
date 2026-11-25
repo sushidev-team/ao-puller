@@ -47,7 +47,7 @@ it("delivers only the chosen account to the active local document", async () => 
   vi.mocked(PreviewService.TestLogins).mockResolvedValue({ project: "shop", autoLogin: noAuto, profiles: [profile] });
   render(PreviewWorkspace);
   preview.open("s", url);
-  const frame = await screen.findByTitle("Preview of localhost:3000") as HTMLIFrameElement;
+  const frame = await screen.findByLabelText("Preview of localhost:3000") as HTMLIFrameElement;
   const post = vi.spyOn(frame.contentWindow!, "postMessage");
   try {
     await fireEvent(window, new MessageEvent("message", { source: frame.contentWindow, origin,
@@ -111,7 +111,7 @@ it("uses the host’s selected account on a new dev port only once across a logi
   vi.mocked(PreviewService.AutoTestLogin).mockResolvedValue({ username: "buyer", password: "fixture" });
   render(PreviewWorkspace);
   preview.open("s", url);
-  const frame = await screen.findByTitle("Preview of localhost:20024") as HTMLIFrameElement;
+  const frame = await screen.findByLabelText("Preview of localhost:20024") as HTMLIFrameElement;
   const post = vi.spyOn(frame.contentWindow!, "postMessage");
   const say = (type: string, documentId: string) => fireEvent(window, new MessageEvent("message", { source: frame.contentWindow, origin,
     data: { source: "lola-preview", type, documentId, url: origin + "/login" },
@@ -146,7 +146,7 @@ it("reconnects to the redirected login document when a saved login is clicked be
   vi.mocked(PreviewService.UseTestLogin).mockResolvedValue({ username: "buyer", password: "fixture" });
   render(PreviewWorkspace);
   preview.open("s", url);
-  const frame = await screen.findByTitle(/Preview of localhost:20016/) as HTMLIFrameElement;
+  const frame = await screen.findByLabelText(/Preview of localhost:20016/) as HTMLIFrameElement;
   const post = vi.spyOn(frame.contentWindow!, "postMessage");
   try {
     await fireEvent.click(screen.getByRole("button", { name: "Test logins" }));

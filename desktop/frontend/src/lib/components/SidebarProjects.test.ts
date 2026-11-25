@@ -139,6 +139,16 @@ describe("SidebarProjects", () => {
     expect(nav.scoped).toBe(false);
   });
 
+  it("offers one session form and a dev preview for the right-clicked project", async () => {
+    render(SidebarProjects);
+    await fireEvent.contextMenu(screen.getByRole("button", { name: "lola" }));
+    expect(screen.getByRole("menuitem", { name: "New session…" })).toBeEnabled();
+    expect(screen.queryByRole("menuitem", { name: "New worktree session…" })).toBeNull();
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Start dev and preview…" }));
+    expect([nav.overlay, nav.overlayProject]).toEqual(["dev-preview", "lola"]);
+    nav.closeOverlay();
+  });
+
   it("opens the stack’s sessions in Code when selected from Git", async () => {
     store.projects = stackProjects();
     nav.goGit("lola");

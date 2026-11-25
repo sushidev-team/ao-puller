@@ -795,12 +795,16 @@ details:not([open]) > summary .cv-when-open, details[open] > summary .cv-when-cl
   }
 }
 
-/* A tab strip scrolls without a scrollbar eating its height. */
-.dock-strip {
+/* Keep horizontal tab navigation inside the row, including with always-on OS scrollbars. */
+.scrolling-tabs {
+  overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
 }
-.dock-strip::-webkit-scrollbar {
+.scrolling-tabs::-webkit-scrollbar {
   display: none;
+  width: 0;
+  height: 0;
 }
 /* With the scrollbar gone, a fade is what says there are more tabs that way. */
 .dock-strip[data-more="right"] {

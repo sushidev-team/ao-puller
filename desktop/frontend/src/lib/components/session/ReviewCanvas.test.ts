@@ -486,7 +486,7 @@ it.each(['s', 's~web'])('opens the matching live page inline for a screenshot fr
   expect(screen.getByRole('status', {name:'Page 1 of 2'})).toBeInTheDocument();
   expect(open).toHaveBeenCalledExactlyOnceWith('s', url);
   await fireEvent.click(await screen.findByRole('button', { name: /Open live/ }));
-  const frame = await screen.findByTitle('Preview of localhost:3000/login') as HTMLIFrameElement;
+  const frame = await screen.findByLabelText('Preview of localhost:3000/login') as HTMLIFrameElement;
   expect(PreviewService.Open).toHaveBeenCalledWith('s', url);
   expect(image).toHaveBeenCalledWith(session, 'package1', 'after');
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -502,7 +502,7 @@ it.each(['s', 's~web'])('opens the matching live page inline for a screenshot fr
   await fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
   expect(await screen.findByAltText('Settings — After')).toBeInTheDocument();
   await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-  expect(screen.getByTitle('Preview of localhost:3000/login')).toBe(frame);
+  expect(screen.getByLabelText('Preview of localhost:3000/login')).toBe(frame);
   expect(open).toHaveBeenCalledTimes(1);
 });
 
@@ -514,7 +514,7 @@ it('restores numbered live comments, updates the selected draft in place and cle
   feedback.addElement(session, { url, selector: '#second', note: 'Alignment' });
   try {
     render(ReviewCanvas, { pkg: { ...pkg as object, session, screens: [], pages: [{ title: 'Settings', url }] } as never, onComment: () => true });
-    const frame = await screen.findByTitle('Preview of localhost:3000/settings') as HTMLIFrameElement;
+    const frame = await screen.findByLabelText('Preview of localhost:3000/settings') as HTMLIFrameElement;
     const post = vi.spyOn(frame.contentWindow!, 'postMessage');
     const announce = (data: object) => fireEvent(window, new MessageEvent('message', {
       source: frame.contentWindow, origin: new URL(url).origin, data: { source: 'lola-preview', ...data },
@@ -550,14 +550,14 @@ it('starts at the prepared device size and resizes the same live document', asyn
   const url = 'http://localhost:3000/settings';
   const open = vi.mocked(PreviewService.Open).mockReset().mockResolvedValue(url);
   render(ReviewCanvas, { pkg: { ...pkg as object, screens: [], pages: [{ title: 'Settings', url, device: 'tablet' }] } as never, onComment: () => true });
-  const frame = await screen.findByTitle('Preview of localhost:3000/settings') as HTMLIFrameElement;
+  const frame = await screen.findByLabelText('Preview of localhost:3000/settings') as HTMLIFrameElement;
   const post = vi.spyOn(frame.contentWindow!, 'postMessage');
   expect(screen.getByRole('button', { name: 'Tablet', pressed: true })).toBeVisible();
   for (const [name, width] of [['Mobile', '390px'], ['Full width', '100%'], ['Tablet', '820px']]) {
     await fireEvent.click(screen.getByRole('button', { name }));
     expect(screen.getByRole('button', { name, pressed: true })).toBeVisible();
     expect(frame.style.width).toBe(width);
-    expect(screen.getByTitle(frame.title)).toBe(frame);
+    expect(screen.getByLabelText('Preview of localhost:3000/settings')).toBe(frame);
     expect(frame.src).toBe(url);
   }
   expect(open).toHaveBeenCalledTimes(1);

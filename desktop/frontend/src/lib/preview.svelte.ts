@@ -199,6 +199,8 @@ export interface OpenPreviewTab {
   documentTitle: string;
   favicon?: string;
   currentURL: string;
+  /** A blank tab resolves its first relative address against the page that opened it. */
+  addressBase?: string;
   backStack: string[];
   canGoBackInFrame: boolean;
   serverMissing: boolean;
@@ -223,12 +225,13 @@ class PreviewStore {
 
   visit(tab: OpenPreviewTab, url: string, kind: "push" | "replace" | "traverse" = "push") {
     const href = new URL(url).href;
-    if (href !== new URL(tab.currentURL).href) {
+    if (tab.currentURL && href !== new URL(tab.currentURL).href) {
       const previous = kind === "traverse" ? tab.backStack.findLastIndex(entry => new URL(entry).href === href) : -1;
       if (previous >= 0) tab.backStack.splice(previous);
       else if (kind !== "replace") tab.backStack.push(tab.currentURL);
     }
     tab.currentURL = url;
+    delete tab.addressBase;
   }
 
   open(sessionId: string, url: string, extra: Partial<Omit<PreviewTab, "url">> = {}) {
@@ -243,6 +246,12 @@ class PreviewStore {
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return;
     const external = !isPreviewDevServer(url.href, servers);
     this.open(sessionId, url.href, { external, prep: !external && device ? { device } : undefined });
+  }
+  openBlank() {
+    const opener = this.tabs[this.active];
+    if (!opener) return;
+    this.open(opener.request.sessionId, "");
+    this.tabs[this.active].addressBase = opener.currentURL || opener.addressBase;
   }
   duplicate(device?: string) {
     const original = this.tabs[this.active];

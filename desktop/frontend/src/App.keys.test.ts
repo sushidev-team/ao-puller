@@ -420,7 +420,17 @@ describe("in a session", () => {
       chord("preview-next");
       expect(preview.active).toBe(1);
       chord("new-shell");
-      expect(preview.request?.url).toBe(root);
+      const blankAddress = await screen.findByRole("combobox", { name: "Preview address" });
+      expect(blankAddress).toHaveFocus();
+      expect(blankAddress).toHaveValue("");
+      expect(preview.request?.url).toBe("");
+      const blank = preview.tabs[preview.active];
+      expect(document.getElementById("preview-page-" + blank.id)?.childElementCount).toBe(0);
+      await fireEvent.input(blankAddress, { target: { value: "/reports" } });
+      await fireEvent.click(screen.getByRole("button", { name: "Go" }));
+      expect(preview.tabs).toHaveLength(3);
+      expect(blank.currentURL).toBe(root + "/reports");
+      expect(blank.backStack).toEqual([]);
       const sidebar = nav.sidebarOpen;
       chord("toggle-sidebar");
       expect(nav.sidebarOpen).toBe(sidebar);
@@ -433,6 +443,27 @@ describe("in a session", () => {
     } finally {
       preview.close();
     }
+  });
+  it("middle-clicks a background preview tab, the active tab and the last tab", async () => {
+    const root = "http://localhost:5173";
+    await mount([plain(A, { devUrls: [root] })]);
+    preview.sidebarOpen = true;
+    preview.openTabs(A, ["One", "Two", "Three"].map(title => ({ title, url: root + "/" + title })));
+    const clickTab = (name: string, button: number) => fireEvent(screen.getByRole("tab", { name }),
+      new MouseEvent("auxclick", { button, bubbles: true, cancelable: true }));
+    try {
+      await screen.findByRole("tab", { name: "One", selected: true });
+      await clickTab("Two", 2);
+      expect(preview.tabs).toHaveLength(3);
+      await clickTab("Two", 1);
+      expect(preview.tabs.map(t => t.title)).toEqual(["One", "Three"]);
+      expect(screen.getByRole("tab", { name: "One", selected: true })).toBeVisible();
+      await clickTab("One", 1);
+      expect(screen.getByRole("tab", { name: "Three", selected: true })).toBeVisible();
+      await clickTab("Three", 1);
+      expect(preview.visible).toBe(false);
+      expect(preview.tabs).toHaveLength(0);
+    } finally { preview.close(); }
   });
   it("reconnects preview tabs to their stack app and retries the active route with ⌘R", async () => {
     const root = "http://localhost:20006", moved = "http://localhost:20016", api = "http://localhost:20007";
@@ -536,14 +567,15 @@ describe("in a session", () => {
     await mount([plain(A, { devUrls: [url] })]);
     preview.open(A, url);
     try {
-      const frame = await screen.findByTitle("Preview of localhost:5173");
+      const frame = await screen.findByLabelText("Preview of localhost:5173");
+      expect(frame.title).toBe("");
       chord("preview-inspector");
       expect(await screen.findByRole("complementary", { name: "Developer tools" })).toBeVisible();
       expect(screen.getByRole("separator", { name: "Resize preview viewport" })).toBeVisible();
       await fireEvent.click(screen.getByRole("button", { name: "Elements" }));
       chord("preview-inspector");
       expect(screen.queryByRole("complementary", { name: "Developer tools" })).toBeNull();
-      expect(screen.getByTitle(frame.title)).toBe(frame);
+      expect(screen.getByLabelText("Preview of localhost:5173")).toBe(frame);
     } finally { preview.close(); }
   });
   it("Esc climbs one step", async () => {

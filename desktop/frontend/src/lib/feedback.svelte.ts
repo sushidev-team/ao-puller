@@ -10,6 +10,7 @@ import { SvelteMap } from "svelte/reactivity";
 import { DaemonService } from "@bindings/desktop";
 import type { FeedbackComment, FeedbackElement } from "@bindings/internal/protocol";
 import { store } from "./store.svelte";
+import { ssh } from "./ssh.svelte";
 import { describeMark, type PreviewMark } from "./previewmark";
 import type { Side } from "./diff";
 
@@ -187,7 +188,10 @@ class Feedback {
     const elements = previewElements ?? this.elementsFor(id);
     this.sending.set(id, true);
     try {
-      const r = await DaemonService.SendFeedback({ session: id, comments, note: sentNote, ...(elements.length ? { elements: elements.map(elementForAgent) } : {}) });
+      const payload = elements.map(elementForAgent);
+      const target = elements.length ? await ssh.previewFeedbackTarget(id) : id;
+      if (!target) return false;
+      const r = await DaemonService.SendFeedback({ session: target, comments, note: sentNote, ...(payload.length ? { elements: payload } : {}) });
       const remaining = this.elementsFor(id).filter(e => !elements.includes(e));
       if (remaining.length) this.elements.set(id, remaining);
       else this.elements.delete(id);

@@ -9,6 +9,7 @@
 
   let { sessionId }: { sessionId: string } = $props();
   const session = $derived(store.sessionById(sessionId));
+  const devSession = $derived(session?.agentTabParent ? store.sessionById(session.agentTabParent) : session);
   const issue = $derived(session?.issue ?? '');
   let loaded = $state<{ issue: string; title: string; description: string } | null>(null);
   let loading = $state(false);
@@ -66,7 +67,7 @@
       <div class="brief-status" role="status">Could not load the Linear description. <Button size="xs" onclick={() => retry++}>Retry</Button></div>
     {/if}
   </div>
-  {#if session}<SessionDev {session} />{/if}
+  {#if devSession}<SessionDev session={devSession} />{/if}
 </section>
 
 <style>

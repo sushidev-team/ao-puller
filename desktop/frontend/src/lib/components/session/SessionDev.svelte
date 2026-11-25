@@ -6,7 +6,15 @@
   import Icon from "../Icon.svelte";
   import { preview } from "$lib/preview.svelte";
   import { nav } from "$lib/nav.svelte";
+  import { terms } from "$lib/terms.svelte";
   let { session }: { session: SessionInfo } = $props();
+  const outputs = $derived(terms.shellsFor(session.id).filter(tab => terms.isDevTab(tab)));
+  function showOutput(tab: string) {
+    preview.visible = false;
+    if (nav.overlay === "pr-review") nav.closeOverlay();
+    nav.openSession(session.id);
+    terms.select(session.id, tab);
+  }
   // The agent's request is dismissed per view; applying the setup removes it daemon-side.
   let dismissed = $state("");
   const ask = $derived(session.portSetupAsk && session.portSetupAsk !== dismissed ? session.portSetupAsk : "");
@@ -19,7 +27,7 @@
     <div class="flex items-center justify-between gap-2">
       <h3 class="cv-overview-heading">Dev</h3>
       <div class="flex flex-wrap justify-end gap-1">
-        {#if preview.sessionId === session.id}
+        {#if session.devActive && preview.sessionId === session.id}
           <Button size="xs" variant="secondary" onclick={() => preview.visible = true}>Open preview</Button>
         {/if}
         <Button size="xs" selected={session.devActive} loading={store.devPending[session.id]} title={devToggleTitle(session)} onclick={() => store.dev(session.id, !session.devActive)}>
@@ -42,7 +50,7 @@
         <p class="text-sm text-ink">The agent asks for dynamic ports</p>
         <p class="text-sm wrap-anywhere text-faint">{ask}</p>
         <div class="flex gap-1">
-          <Button size="xs" variant="secondary" onclick={() => nav.openOverlay("project", session.project, "worktree")}>Review port setup</Button>
+          <Button size="xs" variant="secondary" onclick={() => { preview.visible = false; nav.openOverlay("project", session.project, "worktree"); }}>Review port setup</Button>
           <Button size="xs" onclick={() => (dismissed = ask)}>Dismiss</Button>
         </div>
       </div>
@@ -60,6 +68,12 @@
           </ul>
         </div>
       {/if}
+    {/each}
+    {#each outputs as tab (tab)}
+      {@const command = terms.labelFor(session.id, tab)}
+      <Button size="xs" class="max-w-full" title={`View output for ${command}`} aria-label={`View output for ${command}`} onclick={() => showOutput(tab)}>
+        <Icon name="terminal" size={13} /><span class="truncate">{command}</span>
+      </Button>
     {/each}
   </section>
 {/if}

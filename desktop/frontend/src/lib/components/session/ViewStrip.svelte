@@ -219,22 +219,15 @@
     addAt = null;
     fn();
   }
-  let starting = $state(false);
   async function newAgent() {
-    if (starting) return;
     const source = id;
-    starting = true;
-    try {
-      const next = await store.openManual({ location: "agent-tab", parentSession: parent, project: session.project, branch: "", agent: true, agentKind: members[0].agent });
-      if (next?.sessionId && nav.focusedTerm === source) {
-        nav.openSession(next.sessionId);
-        ssh.selectCell(next.sessionId, { key: "conversation", kind: "conversation" });
-      }
-    } finally {
-      starting = false;
+    const next = await ssh.startAgentTab(session);
+    if (next && nav.focusedTerm === source) {
+      nav.openSession(next);
+      ssh.selectCell(next, { key: "conversation", kind: "conversation" });
     }
   }
-  const cellText = "relative inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap transition-colors";
+  const cellText = "relative inline-flex shrink-0 items-center self-stretch gap-1.5 whitespace-nowrap transition-colors";
 </script>
 
 {#snippet underline(on: boolean)}
@@ -242,8 +235,8 @@
 {/snippet}
 
 {#snippet addItems()}
-  {#if session.canOpenAgentTab}
-    <MenuItem disabled={starting} title="Start another agent in this checkout" onclick={() => run(newAgent)}>New agent conversation</MenuItem>
+  {#if members[0].canOpenAgentTab}
+    <MenuItem disabled={ssh.startingAgentTabs.has(parent)} title="Start an agent in this checkout" onclick={() => run(newAgent)}>New agent conversation</MenuItem>
   {/if}
   <MenuItem trailing="⌘T" disabled={!session.worktree} title={session.worktree ? undefined : "This session has no folder"} onclick={() => run(() => terms.newShell(id, session.worktree))}>New shell</MenuItem>
   {#if session.location !== "temporary"}
@@ -255,7 +248,7 @@
 {/snippet}
 
 <div class="relative z-10 flex h-8 min-w-0 items-stretch gap-2 border-b border-edge/60 bg-canvas px-3 select-none" data-view-strip>
-  <div bind:this={tabList} role="tablist" aria-label="Session views" class="flex min-w-0 items-stretch gap-3 overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
+  <div bind:this={tabList} role="tablist" aria-label="Session views" class="scrolling-tabs flex min-w-0 items-stretch gap-3 overscroll-x-contain">
     <div class="flex shrink-0 items-stretch gap-4">
       {#each views as c (c.key)}
         {@const on = activeKey === c.key}
@@ -308,7 +301,7 @@
               bind:this={tabEls[i]}
               animate:flip={{ duration: dragging >= 0 ? flipMs : 0 }}
               role="group"
-              class="group relative flex h-8 shrink-0 items-center gap-0.5 {on ? 'text-ink' : 'text-faint hover:text-ink'}"
+              class="group relative flex shrink-0 items-center gap-0.5 {on ? 'text-ink' : 'text-faint hover:text-ink'}"
               class:opacity-60={dragging === i}
               style="touch-action:none"
               onpointerdown={(e) => dragStart(i, e)}
@@ -323,7 +316,7 @@
                 role="tab"
                 aria-selected={on}
                 tabindex={on ? 0 : -1}
-                class="inline-flex h-8 max-w-56 items-center truncate whitespace-nowrap"
+                class="inline-flex max-w-56 items-center self-stretch truncate whitespace-nowrap"
                 data-strip-cell={c.cell.key}
                 onclick={() => pick(c)}
                 ondblclick={(e) => startRename(c.owner, sh, e)}

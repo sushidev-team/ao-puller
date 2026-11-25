@@ -143,7 +143,7 @@
 >
   <div class="grid min-h-0 min-w-0 overflow-hidden bg-panel {drawer ? 'shadow-xl' : ''}" style="grid-template-rows:{TAB_STRIP_H}px minmax(0,1fr)">
     <div class="@container grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-stretch border-b border-edge/60 bg-canvas text-sm" title={systemActive ? "Drag tabs to split or join panels. Drag dividers to resize." : label}>
-      <div bind:this={strip} role="tablist" aria-label="Session panels" class="dock-strip relative flex min-w-0 overflow-x-auto" data-more={more || undefined} onwheel={wheel} onscroll={measure}>
+      <div bind:this={strip} role="tablist" aria-label="Session panels" class="dock-strip scrolling-tabs relative flex min-w-0" data-more={more || undefined} onwheel={wheel} onscroll={measure}>
         {#each tabs as tab, i (tab)}
           {@const on = tab === active}
           <div

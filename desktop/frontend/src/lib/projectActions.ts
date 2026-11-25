@@ -40,7 +40,7 @@ export function projectActions(p: ProjectInfo): ProjectAction[] {
     { id: "favorite", label: projectFavorites.names.includes(p.name) ? "Remove from Favorites" : "Add to Favorites", enabled: true, run: () => projectFavorites.toggle(p.name) },
     { id: "new", label: "New session…", shortcut: "⌘↵", enabled: !!p.path, run: () => nav.newSession(p.name) },
     { id: "shell", label: "Open shell here", shortcut: "⌘O", enabled: !!p.path, run: () => { void openShell(p.name); } },
-    { id: "worktree", label: "New worktree session…", enabled: !!p.path, run: () => nav.newSession(p.name, "worktree") },
+    { id: "dev-preview", label: "Start dev and preview…", enabled: !!p.path && p.kind !== "stack", run: () => nav.openOverlay("dev-preview", p.name) },
     { id: "ticket", label: "Start a ticket", enabled: true, run: () => nav.goTicketPicker(p.name) },
     { id: "pr", label: "Open a PR", enabled: p.repoConfigured, run: () => nav.goPRPicker(p.name) },
     { id: "goals", label: "Goals", enabled: true, run: () => nav.openOverlay("goals", p.name) },

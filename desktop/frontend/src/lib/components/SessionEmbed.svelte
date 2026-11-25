@@ -17,6 +17,7 @@
   import { tick, untrack } from "svelte";
   import { store } from "$lib/store.svelte";
   import { nav } from "$lib/nav.svelte";
+  import { preview } from "$lib/preview.svelte";
   import { terms, AGENT, SSH, isViewTab } from "$lib/terms.svelte";
   import { ssh } from "$lib/ssh.svelte";
   import { talk } from "$lib/talk.svelte";
@@ -32,6 +33,7 @@
   import Workspace from "./session/Workspace.svelte";
   import ViewStrip from "./session/ViewStrip.svelte";
   import SessionFooter from "./session/SessionFooter.svelte";
+  import SessionDev from "./session/SessionDev.svelte";
   import { widthOf } from "./session/measure";
 
   let { sessionId = "" }: { sessionId?: string } = $props();
@@ -55,13 +57,14 @@
     mainBox = { ...rect, x: h.left - b.left + rect.x, y: h.top - b.top + rect.y };
   }
   const sidePanels = $derived(width >= SIDE_MIN_WIDTH && offered);
+  const shellDev = $derived(!!session && isAgentless(session) && !!session.devCommands?.length);
   const mainStyle = $derived(offered && mainBox ? `position:absolute;left:${mainBox.x}px;top:${mainBox.y}px;width:${mainBox.w}px;height:${mainBox.h}px` : 'grid-area:1/1');
 
-  const strip = $derived(!!session && stripShown(session, stripCells(session, shells).machines.length));
+  const strip = $derived(!!session && (stripShown(session, stripCells(session, shells).machines.length) || ssh.stripMembers(session).length > 1));
 
   // Attached only while on screen. Home and the project views are an opaque overlay on a mounted
   // cockpit, and a terminal left attached under one would defer every automated send.
-  const onScreen = $derived(nav.view === "cockpit");
+  const onScreen = $derived(nav.view === "cockpit" && !preview.visible);
   const agentPane = $derived(session?.tmuxName ?? "");
   const terminalName = $derived(!session || isViewTab(activeTab) || !onScreen ? "" : activeTab === AGENT ? agentPane : activeTab);
   const activeIsShell = $derived(activeTab !== AGENT && !isViewTab(activeTab));
@@ -210,7 +213,9 @@
     {#if !offered && session}<PlanGateBanner {session} />{/if}
   </div>
 
-  <div bind:this={body} class="relative grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] grid-cols-[minmax(0,1fr)]">
+  <div bind:this={body} class="relative grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] grid-cols-[minmax(0,1fr)]"
+    style:grid-template-columns={shellDev && width >= SIDE_MIN_WIDTH ? "minmax(0, 1fr) minmax(220px, 28%)" : undefined}
+    style:grid-template-rows={shellDev && width < SIDE_MIN_WIDTH ? "minmax(0, 1fr) fit-content(40%)" : undefined}>
       <!-- The conversation stays mounted behind a terminal, so a widget does not reload
            on the way there and back. Hidden with visibility: it keeps its measured size. -->
       <div class="min-h-0 min-w-0 {offered ? '' : 'hidden'}" style="grid-area:1/1">
@@ -231,6 +236,12 @@
         onExit={session && (activeIsShell || localShell) ? () => terminalExited(id, terminalName, localShell, activeIsShell) : undefined}
         onLeave={leave}
       />
+      {#if shellDev && session}
+        <aside aria-label="Dev server" class="min-h-0 overflow-auto border-edge bg-panel"
+          class:border-l={width >= SIDE_MIN_WIDTH} style:grid-area={width >= SIDE_MIN_WIDTH ? "1/2" : "2/1"}>
+          <SessionDev {session} />
+        </aside>
+      {/if}
 
       <!-- The same toggle as beside the activity bar, to get back. Its inset is that row's own (.cv-activity-map: 12px 20px, a 28px track), so it does not move between the two views. -->
       {#if offered && session && activeTab === AGENT && terminalName}

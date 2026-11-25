@@ -37,6 +37,7 @@
   import ProjectGoals from "$lib/components/ProjectGoals.svelte";
   import ProjectKnowledge from "$lib/components/ProjectKnowledge.svelte";
   import ProjectBroadcast from "$lib/components/ProjectBroadcast.svelte";
+  import ProjectDevPreview from "$lib/components/ProjectDevPreview.svelte";
   import ProjectDetail from "$lib/views/ProjectDetail.svelte";
   import PRPicker from "$lib/views/PRPicker.svelte";
   import TicketPicker from "$lib/views/TicketPicker.svelte";
@@ -166,12 +167,13 @@
     }
     switch (action) {
       case "toggle-preview": {
-        if (preview.sessionId === s.id) {
+        const owner = s.agentTabParent ? store.sessionById(s.agentTabParent) ?? s : s;
+        if (preview.sessionId === owner.id || preview.sessionId === s.id) {
           preview.visible = true;
           break;
         }
-        const url = s.devActive && devUrlGroups(s.devUrls ?? [], s.apps ?? []).find(group => group.urls.length)?.urls[0];
-        if (url) preview.open(s.id, url);
+        const url = owner.devActive && devUrlGroups(owner.devUrls ?? [], owner.apps ?? []).find(group => group.urls.length)?.urls[0];
+        if (url) preview.open(owner.id, url);
         else store.setFlash("This session has no running dev server address to preview.", "warn");
         break;
       }
@@ -561,6 +563,8 @@
   </Modal>
 {:else if nav.overlay === "broadcast"}
   <ProjectBroadcast project={nav.overlayProject} />
+{:else if nav.overlay === "dev-preview"}
+  {#key nav.overlayProject}<ProjectDevPreview project={nav.overlayProject} />{/key}
 {:else if nav.overlay === "doctor"}
   <DoctorOverlay />
 {:else if nav.overlay === "settings"}

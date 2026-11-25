@@ -246,7 +246,7 @@ describe("DiffView", () => {
     const image = "/worktree/.lola/images/paste-1234.png";
     feedback.addElement("s1", { ...picked, images: [image] });
     const sending = feedback.send("s1");
-    expect(SendFeedback).toHaveBeenCalledWith(expect.objectContaining({ elements: [{ ...picked, note: picked.note + "\n" + image }], note: "note v1" }));
+    await waitFor(() => expect(SendFeedback).toHaveBeenCalledWith(expect.objectContaining({ elements: [{ ...picked, note: picked.note + "\n" + image }], note: "note v1" })));
     feedback.addElement("s1", { selector: "#profile", note: "Keep this one" });
     feedback.add("s1", { path: "a.go", side: "new", line: 2, endLine: 2, quote: "", body: "late" });
     feedback.setNote("s1", "note v2");

@@ -180,3 +180,22 @@ it("opens and switches independent Conversation tabs on the same checkout", asyn
     } finally {close.mockRestore();}
   } finally {open.mockRestore();}
 });
+
+it("keeps the dev shell and its first agent conversation reachable from each other", async () => {
+  const owner = { id:"shell", project:"web", status:"shell", location:"main", canOpenAgentTab:true, devCommands:["vite"] };
+  const child = { id:"child", project:"web", agent:"codex", agentTabParent:owner.id, worktree:"/checkout" };
+  store.sessions = [owner] as never;
+  nav.openSession(owner.id);
+  const embed = render(SessionEmbed, { sessionId:owner.id });
+  expect(screen.getByRole("complementary", {name:"Dev server"})).toBeVisible();
+  await fireEvent.click(screen.getByRole("button", {name:"Add tab"}));
+  expect(screen.getByRole("menuitem", {name:"New agent conversation"})).toBeVisible();
+  await fireEvent.keyDown(window, {key:"Escape"});
+  store.sessions = [owner, child] as never;
+  await fireEvent.click(await screen.findByRole("tab", {name:"Conversation"}));
+  expect(nav.focusedTerm).toBe(child.id);
+  await embed.rerender({sessionId:child.id});
+  await fireEvent.click(screen.getByRole("tab", {name:"Shell"}));
+  expect(nav.focusedTerm).toBe(owner.id);
+  expect(terms.activeTab(owner.id)).toBe("agent");
+});

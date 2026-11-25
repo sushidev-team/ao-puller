@@ -126,9 +126,8 @@ export function stripCells(s: Shape, shells: string[], forAll: boolean = CONVERS
   return { views, machines };
 }
 
-/** An agentless session has one thing to show until it has a second terminal. */
 export function stripShown(s: Shape, machines: number): boolean {
-  return !isAgentless(s) || machines > 0;
+  return !isAgentless(s) || !!s.canOpenAgentTab || machines > 0;
 }
 
 // --- the state vocabulary ------------------------------------------------------

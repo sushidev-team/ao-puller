@@ -969,7 +969,7 @@
           {#if error}
             <p class="text-sm text-bad" role="alert">{error} <Button size="xs" onclick={retryPage}>Retry</Button></p>
           {:else if src}
-            <iframe bind:this={frame} {src} onload={frameLoaded} title="Preview of {devUrlLabel(req.url)}" class="col-start-1 row-start-1 max-w-none border-0 bg-white" style={layout.style} sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
+            <iframe bind:this={frame} {src} onload={frameLoaded} title="" aria-label="Preview of {devUrlLabel(req.url)}" class="col-start-1 row-start-1 max-w-none border-0 bg-white" style={layout.style} sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
             {#if picking && commentAvailable}
               {#key tool}<PreviewDrawing {tool} style={layout.style} scale={layout.scale} place={inspect} {hover} cancel={() => tell(false)} />{/key}
             {/if}

@@ -1,7 +1,7 @@
 <script lang="ts">
   // New session, prompt first. What the agent should do is the one thing only you know, so it is
-  // the first thing asked and it is enough: the branch derives from it, and the rest waits under
-  // Options. The prompt becomes the story's first row.
+  // the first thing asked and it is enough: a new branch derives from it.
+  // The prompt becomes the story's first row.
   //
   // Run: Shell hides the prompt, because nothing would read it. A shell with no project is the
   // temporary form, and that one asks for a directory instead.
@@ -202,14 +202,26 @@
         </div>
       </div>
     {:else}
-      {#if location === "worktree"}
-        <label class="grid gap-1.5 text-sm">Branch
-          <Select bind:value={branchChoice} disabled={busy || branchesLoading}>
-            <option value=":new">Create new branch…</option>
-            {#each branches as b (b)}<option value={b}>{b}</option>{/each}
-            <option value=":existing">Other existing branch…</option>
+      <div class="grid gap-3 {location === 'worktree' ? 'min-[480px]:grid-cols-2' : ''}">
+        <label class="grid gap-1.5 text-sm">Location
+          <Select bind:value={location} disabled={busy}>
+            <option value="worktree">New worktree</option><option value="main" disabled={mainBlocked}>Main checkout</option>
           </Select>
         </label>
+        {#if location === "worktree"}
+          <label class="grid gap-1.5 text-sm">Branch
+            <Select bind:value={branchChoice} disabled={busy || branchesLoading}>
+              <option value=":new">Create new branch…</option>
+              {#each branches as b (b)}<option value={b}>{b}</option>{/each}
+              <option value=":existing">Other existing branch…</option>
+            </Select>
+          </label>
+        {/if}
+      </div>
+      {#if mainBlocked}
+        <p class="text-sm text-faint" data-main-blocked>Main checkout is unavailable: {store.displayNameFor(project)} runs its agents sandboxed, and a sandboxed agent needs a worktree of its own. A shell can still open there.</p>
+      {/if}
+      {#if location === "worktree"}
         {#if branchesLoading}<p class="text-sm text-faint" role="status">Loading branches…</p>{/if}
         {#if branchesUnavailable}<p class="text-sm text-faint" role="status">Could not list branches. Create a new branch or choose Other existing branch to enter a name.</p>{/if}
         {#if branchChoice === ":existing"}
@@ -217,14 +229,15 @@
         {/if}
         {#if createBranch}
           <label class="grid gap-1.5 text-sm">New branch<input class={field} bind:value={branch} oninput={() => (branchEdited = true)} required placeholder="fix/checkout" disabled={busy} /></label>
-          {#if asksPrompt}<p class="text-sm text-faint">Named from your prompt. Edit it to choose your own name.</p>{/if}
         {:else}
           <p class="text-sm text-faint">Works directly on this branch in a separate worktree. The branch is kept when the session is removed.</p>
         {/if}
+      {:else}
+        <div class="text-sm text-faint"><p class="break-all font-mono">{selected?.path}</p><p class="mt-1">Uses the current branch and shares files with other sessions in this checkout.</p></div>
       {/if}
-      <Disclosure label="Options" hint={useAgent ? "agent, location, branch, name" : "location, branch, name"} class="-ml-2">
+      <Disclosure label="Options" class="-ml-2">
         <div class="grid gap-4 pt-3 pl-2">
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid gap-3 {useAgent ? 'min-[480px]:grid-cols-2' : ''}">
             {#if useAgent}
               <label class="grid gap-1.5 text-sm">Agent
                 <Select bind:value={agentKind} disabled={busy}>
@@ -233,15 +246,10 @@
                 </Select>
               </label>
             {/if}
-            <label class="grid gap-1.5 text-sm">Location
-              <Select bind:value={location} disabled={busy}>
-                <option value="worktree">New worktree</option><option value="main" disabled={mainBlocked}>Main checkout</option>
-              </Select>
+            <label class="grid gap-1.5 text-sm">Name
+              <input bind:this={nameEl} class={field} bind:value={name} maxlength="100" placeholder="Session name (optional)" disabled={busy} />
             </label>
           </div>
-          {#if mainBlocked}
-            <p class="text-sm text-faint" data-main-blocked>Main checkout is unavailable: {store.displayNameFor(project)} runs its agents sandboxed, and a sandboxed agent needs a worktree of its own. A shell can still open there.</p>
-          {/if}
           {#if location === "worktree" && createBranch}
             <div class="grid gap-3">
               <label class="grid gap-1.5 text-sm">Base branch
@@ -255,12 +263,7 @@
                 <label class="grid gap-1.5 text-sm">Other base branch<input class={field} bind:value={customBase} required placeholder="Branch name" disabled={busy} /></label>
               {/if}
             </div>
-          {:else if location !== "worktree"}
-            <div class="text-sm text-faint"><p class="break-all font-mono">{selected?.path}</p><p class="mt-1">Uses the current branch and shares files with other sessions in this checkout.</p></div>
           {/if}
-          <label class="grid gap-1.5 text-sm">Name
-            <input bind:this={nameEl} class={field} bind:value={name} maxlength="100" placeholder="e.g. Investigate checkout (optional)" disabled={busy} />
-          </label>
         </div>
       </Disclosure>
     {/if}

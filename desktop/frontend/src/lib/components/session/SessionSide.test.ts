@@ -6,6 +6,7 @@ import { feed } from '$lib/feed.svelte';
 import { feedback } from '$lib/feedback.svelte';
 import { changes } from '$lib/changes.svelte';
 import { preview } from '$lib/preview.svelte';
+import { nav } from '$lib/nav.svelte';
 import { DaemonService, PreviewService } from '@bindings/desktop';
 import ConfirmDialog from '../ConfirmDialog.svelte';
 import SessionPreview from './SessionPreview.svelte';
@@ -14,7 +15,41 @@ import SessionSide from './SessionSide.svelte';
 
 afterEach(cleanup);
 
+it('keeps the preview sidebar dedicated to open pages when a dev server is running', async () => {
+  vi.stubGlobal('innerWidth', 1440);
+  const url = 'http://localhost:3000';
+  const id = freshSession({project:'web', status:'shell', agentState:'shell', canOpenAgentTab:true, devActive:true, devCommands:['vite'], devUrls:[url]});
+  vi.mocked(PreviewService.Open).mockResolvedValue('http://preview.localhost:5555/');
+  try {
+    preview.open(id, url);
+    render(PreviewWorkspace);
+    const toggle = screen.getByRole('button', {name:'Page sidebar'});
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await fireEvent.click(toggle);
+    const sidebar = within(screen.getByRole('complementary', {name:'Preview pages'}));
+    expect(sidebar.getByRole('tab', {name:'localhost:3000'})).toBeVisible();
+    expect(sidebar.queryByRole('heading', {name:'Dev'})).toBeNull();
+    expect(sidebar.queryByRole('button', {name:'New agent conversation'})).toBeNull();
+  } finally {
+    preview.close();
+    vi.unstubAllGlobals();
+  }
+});
+
 describe('conversation overview', () => {
+  it('opens the parent dev output from its agent conversation', async () => {
+    const id = freshSession({project:'web', devActive:true, devCommands:['vite'], devUrls:['http://localhost:3000']});
+    store.sessions = [...store.sessions, {...store.sessions[0], id:'child', agentTabParent:id, devCommands:[]}];
+    const tab = id + '-dev-1';
+    const shells = vi.spyOn(terms, 'shellsFor').mockReturnValue([tab]);
+    try {
+      render(SessionSide, {sessionId:'child'});
+      await fireEvent.click(screen.getByRole('button', {name:'View output for vite'}));
+      expect(nav.focusedTerm).toBe(id);
+      expect(terms.activeTab(id)).toBe(tab);
+    } finally { shells.mockRestore(); }
+  });
+
   it('shows progress reported by the agent', async () => {
     const id = freshSession({ worktree: '/w', board: {
       updatedAt: new Date().toISOString(), hasProgress: true, percent: 40,
@@ -321,7 +356,7 @@ it('reopens a verified protected route directly and replays sign-in when the rou
     marks: [{selector: '#legal'}],
   }};
   const props = {inline, resumeKey:'stack-settings-reopen'};
-  const frame = () => screen.getByTitle('Preview of shop.test/login') as HTMLIFrameElement;
+  const frame = () => screen.getByLabelText('Preview of shop.test/login') as HTMLIFrameElement;
   const say = (data: object) => window.dispatchEvent(new MessageEvent('message', { data: {source:'lola-preview', ...data}, origin, source:frame().contentWindow }));
   const first = render(SessionPreview, props);
   await waitFor(() => expect(frame()).toHaveAttribute('src', origin + '/login'));
@@ -339,9 +374,11 @@ it('reopens a verified protected route directly and replays sign-in when the rou
   expect(open).toHaveBeenCalledTimes(3);
 });
 
-it('saves preview comments before sending and retains newer drafts and unrelated review notes', async () => {
+it('starts a shell’s agent on Send and retains newer drafts and unrelated review notes', async () => {
   const origin = 'http://preview.localhost:5555', url = 'http://localhost:3000';
-  const id = freshSession({ devUrls: [url] });
+  const id = freshSession({ project: 'web', location: 'main', agentState: 'shell', canOpenAgentTab: true, devUrls: [url] });
+  vi.mocked(DaemonService.Sessions).mockResolvedValueOnce({ sessions: store.sessions } as never);
+  const launch = vi.spyOn(store, 'openManual').mockResolvedValue({ sessionId: 'new-agent' } as never);
   vi.mocked(PreviewService.Open).mockResolvedValue(origin + '/');
   let finish!: () => void;
   vi.mocked(DaemonService.SendFeedback).mockImplementationOnce(() => new Promise(resolve => {
@@ -351,7 +388,7 @@ it('saves preview comments before sending and retains newer drafts and unrelated
   render(PreviewWorkspace);
   preview.open(id, url);
   try {
-    const frame = await screen.findByTitle('Preview of localhost:3000') as HTMLIFrameElement;
+    const frame = await screen.findByLabelText('Preview of localhost:3000') as HTMLIFrameElement;
     const picker = screen.getByRole('button', { name: 'Comment on element' });
     const say = (data: object) => fireEvent(window, new MessageEvent('message', {
       source: frame.contentWindow, origin, data: { source: 'lola-preview', ...data },
@@ -369,21 +406,59 @@ it('saves preview comments before sending and retains newer drafts and unrelated
     const calls = vi.mocked(DaemonService.SendFeedback).mock.calls.length;
     await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(DaemonService.SendFeedback).toHaveBeenCalledTimes(calls);
+    expect(launch).not.toHaveBeenCalled();
     feedback.setNote(id, 'Separate code review');
     feedback.addElement(id, {url: url + '/settings', reviewKey: 'settings-review', selector: '#second', note: 'Also fix spacing'});
     await fireEvent.click(await screen.findByRole('button', { name: 'Send feedback (2)' }));
-    expect(DaemonService.SendFeedback).toHaveBeenCalledWith({
-      session: id, comments: [], note: '', elements: [
+    expect(launch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ location: 'agent-tab', parentSession: id, project: 'web' }));
+    await waitFor(() => expect(DaemonService.SendFeedback).toHaveBeenCalledWith({
+      session: 'new-agent', comments: [], note: '', elements: [
         expect.objectContaining({ url: url + '/#/details', note: 'Change title' }),
         expect.objectContaining({ selector: '#second', note: 'Also fix spacing' }),
       ],
-    });
+    }));
     feedback.addElement(id, {url, selector: '#title', note: 'A later comment'});
     finish();
     await waitFor(() => expect(refresh).toHaveBeenCalled());
     expect(feedback.elementsFor(id).map(e => e.note)).toEqual(['A later comment']);
     expect(feedback.noteFor(id)).toBe('Separate code review');
-  } finally { preview.close(); refresh.mockRestore(); }
+  } finally { preview.close(); launch.mockRestore(); refresh.mockRestore(); }
+});
+
+it('keeps annotations after a failed launch and reuses a live agent tab on retry', async () => {
+  const id = freshSession({ agentState: 'shell', canOpenAgentTab: true });
+  const owner = store.sessions[0];
+  const draft = { url: 'http://localhost:3000', selector: '#title', note: 'Change the title' };
+  const launch = vi.spyOn(store, 'openManual').mockResolvedValue(undefined);
+  const refresh = vi.spyOn(store, 'refresh').mockResolvedValue();
+  const sessions = vi.mocked(DaemonService.Sessions);
+  const send = vi.mocked(DaemonService.SendFeedback);
+  const before = send.mock.calls.length;
+  try {
+    feedback.addElement(id, draft);
+    sessions.mockResolvedValueOnce({ sessions: [owner,
+      { id: 'gone', agentTabParent: id, agentState: 'exited' },
+      { id: 'unrelated', agentTabParent: 'other', agentState: 'idle' },
+    ] } as never);
+    expect(await feedback.send(id, feedback.elementsFor(id))).toBe(false);
+    expect(feedback.elementsFor(id)).toEqual([draft]);
+    expect(send).toHaveBeenCalledTimes(before);
+    sessions.mockResolvedValueOnce({ sessions: [owner, { id: 'live', agentTabParent: id, agentState: 'working' }] } as never);
+    send.mockResolvedValueOnce({ queued: true } as never);
+    expect(await feedback.send(id, feedback.elementsFor(id))).toBe(true);
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ session: 'live', elements: [draft] }));
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect(feedback.elementsFor(id)).toEqual([]);
+  } finally { feedback.clear(id); launch.mockRestore(); refresh.mockRestore(); }
+});
+
+it('revives the original agent when its preview outlives it', async () => {
+  const id = freshSession({ agentState: 'exited' });
+  const revive = vi.spyOn(store, 'revive').mockResolvedValue({} as never);
+  try {
+    expect(await ssh.previewFeedbackTarget(id)).toBe(id);
+    expect(revive).toHaveBeenCalledExactlyOnceWith(id);
+  } finally { revive.mockRestore(); }
 });
 
 it('attaches pasted and dropped images to the selected element, and keeps failed copies removable', async () => {
@@ -402,7 +477,7 @@ it('attaches pasted and dropped images to the selected element, and keeps failed
   render(PreviewWorkspace);
   preview.open(id, url);
   try {
-    const frame = await screen.findByTitle('Preview of localhost:3000') as HTMLIFrameElement;
+    const frame = await screen.findByLabelText('Preview of localhost:3000') as HTMLIFrameElement;
     const say = (data: object) => fireEvent(window, new MessageEvent('message', {
       source: frame.contentWindow, origin, data: { source: 'lola-preview', ...data },
     }));
@@ -446,7 +521,7 @@ it('shows dev page loading through proxy startup, document navigation and a fail
   expect(bar()).toBeVisible();
   expect(bar()).not.toHaveAttribute('aria-valuenow');
   resolveOpen(origin + '/');
-  const frame = await screen.findByTitle('Preview of shop.test') as HTMLIFrameElement;
+  const frame = await screen.findByLabelText('Preview of shop.test') as HTMLIFrameElement;
   await fireEvent.load(frame);
   expect(bar()).toBeNull();
   const say = (data: object) => fireEvent(window, new MessageEvent('message', {
@@ -469,10 +544,26 @@ it('removes a parked preview when its stack stops advertising the origin', async
   const url = 'http://shop.test', id = freshSession({ apps: [{ name: 'shop', devUrls: [url] }] });
   vi.mocked(PreviewService.Open).mockResolvedValue('http://preview.localhost:5555/settings');
   render(SessionPreview, { inline: { sessionId: id, url: url + '/settings' }, active: false });
-  await screen.findByTitle('Preview of shop.test/settings');
+  await screen.findByLabelText('Preview of shop.test/settings');
   store.sessions = [];
   expect(await screen.findByRole('alert')).toHaveTextContent('no longer reports this dev server');
   expect(document.querySelector('iframe')).toBeNull();
+});
+
+it('hides Open preview when dev stops even with a saved preview for this session', async () => {
+  const url = 'http://localhost:3000';
+  const id = freshSession({ devActive: true, devCommands: ['vite'], devUrls: [url] });
+  preview.open(id, url);
+  preview.visible = false;
+  try {
+    render(SessionSide, { sessionId: id });
+    expect(screen.getByRole('button', { name: 'Open preview' })).toBeVisible();
+    store.sessions = store.sessions.map(session => ({ ...session, devActive: false }));
+    expect(await screen.findByRole('button', { name: 'Start dev' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Open preview' })).toBeNull();
+  } finally {
+    preview.close();
+  }
 });
 
 it('keeps duplicate pages live and targets toolbar actions at the selected route', async () => {
@@ -489,8 +580,8 @@ it('keeps duplicate pages live and targets toolbar actions at the selected route
   await fireEvent.click(server);
   try {
     const dialog = within(screen.getByRole('dialog', { name: 'Preview' }));
-    const activeFrame = () => within(dialog.getByRole('tabpanel')).getByTitle('Preview of localhost:20000');
-    const first = await screen.findByTitle('Preview of localhost:20000') as HTMLIFrameElement;
+    const activeFrame = () => within(dialog.getByRole('tabpanel')).getByLabelText('Preview of localhost:20000');
+    const first = await screen.findByLabelText('Preview of localhost:20000') as HTMLIFrameElement;
     await fireEvent(window, new MessageEvent('message', { source: first.contentWindow, origin,
       data: { source: 'lola-preview', type: 'location', title: 'Billing', url: origin + '/billing#details', favicon: origin + '/brand.svg' },
     }));
@@ -561,7 +652,7 @@ it('navigates to /cp in place, follows the sign-in redirect, and switches stack 
     await fireEvent.click(screen.getByRole('button', { name: 'Go' }));
   };
   try {
-    const original = await screen.findByTitle('Preview of shop.test');
+    const original = await screen.findByLabelText('Preview of shop.test');
     await edit();
     await submit('file:///tmp/example');
     expect(await screen.findByRole('alert')).toHaveTextContent('website address');
@@ -585,7 +676,7 @@ it('navigates to /cp in place, follows the sign-in redirect, and switches stack 
     expect(open).toHaveBeenLastCalledWith(id, api + '/status?debug=1#health');
     expect(preview.request).toMatchObject({ url: api + '/status?debug=1#health', prep: { device: 'mobile' } });
     expect(preview.request?.prep?.steps).toBeUndefined();
-    expect(await screen.findByTitle('Preview of localhost:8000/status?debug=1#health')).toHaveStyle({ width: '390px' });
+    expect(await screen.findByLabelText('Preview of localhost:8000/status?debug=1#health')).toHaveStyle({ width: '390px' });
     await fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(open).toHaveBeenLastCalledWith(id, site + '/cp/auth/login');
     await fireEvent.click(screen.getByRole('button', { name: 'Back' }));
@@ -621,7 +712,7 @@ it('opens dev and external new-tab links in Preview, keeping the source page liv
   render(PreviewWorkspace);
   preview.open(id, site);
   try {
-    const frame = await screen.findByTitle('Preview of shop.test') as HTMLIFrameElement;
+    const frame = await screen.findByLabelText('Preview of shop.test') as HTMLIFrameElement;
     const message = (data: object) => fireEvent(window, new MessageEvent('message', {
       source: frame.contentWindow, origin: proxy, data: { source: 'lola-preview', documentId: 'shop', ...data },
     }));
@@ -679,7 +770,7 @@ it('edits a staged label inline and sends its revised text alongside the drawing
   const calls = vi.mocked(DaemonService.SendFeedback).mock.calls.length;
   render(SessionPreview, { inline: {sessionId: id, url} });
   try {
-    const frame = await screen.findByTitle('Preview of localhost:3000') as HTMLIFrameElement;
+    const frame = await screen.findByLabelText('Preview of localhost:3000') as HTMLIFrameElement;
     vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 800, 600));
     const post = vi.spyOn(frame.contentWindow!, 'postMessage');
     const say = (data: object) => fireEvent(window, new MessageEvent('message', {
