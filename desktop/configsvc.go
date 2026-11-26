@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -48,6 +50,55 @@ var storeLinearKey = secrets.StoreLinearAPIKey
 // Pairing a phone is not a config concern: PhonesService owns it, and no
 // secret for the phone listener passes through this service.
 type ConfigService struct{}
+
+var phpMinorVersion = regexp.MustCompile(`^[1-9][0-9]?\.[0-9]{1,2}$`)
+
+// UseHomebrewPHP scopes the versioned runtime to this project's Composer hook.
+func (s *ConfigService) UseHomebrewPHP(project, minor, previous string) error {
+	if !phpMinorVersion.MatchString(minor) {
+		return errors.New("invalid PHP major.minor version")
+	}
+	if previous != "" && (!phpMinorVersion.MatchString(previous) || minor == previous) {
+		return errors.New("invalid previous PHP version")
+	}
+	if _, err := exec.LookPath("brew"); err != nil {
+		return errors.New("Homebrew is required to install versioned PHP")
+	}
+	cfg, path, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	p := cfg.ProjectByName(project)
+	if p == nil {
+		return errors.New("project no longer exists")
+	}
+	formula := "shivammathur/php/php@" + minor
+	for i, hook := range p.PostCreate {
+		end := i + 1
+		if previous == "" {
+			if hook != "composer install" {
+				continue
+			}
+		} else {
+			old := "shivammathur/php/php@" + previous
+			if hook != "brew install "+old || end == len(p.PostCreate) {
+				continue
+			}
+			paths := []string{"$(brew --prefix " + old + ")", "/opt/homebrew/opt/php@" + previous, "/usr/local/opt/php@" + previous}
+			if !slices.ContainsFunc(paths, func(prefix string) bool {
+				return p.PostCreate[end] == `PATH="`+prefix+`/bin:$PATH" composer install`
+			}) {
+				continue
+			}
+			end++
+		}
+		p.PostCreate = slices.Replace(slices.Clone(p.PostCreate), i, end,
+			"brew install "+formula, `PATH="$(brew --prefix `+formula+`)/bin:$PATH" composer install`)
+		p.Inherits.PostCreate = false
+		return saveConfig(cfg, path)
+	}
+	return errors.New("the Composer setup hook has changed; reopen the PR to check its current setup")
+}
 
 func loadConfig() (*config.Config, string, error) {
 	path, err := config.DefaultPath()

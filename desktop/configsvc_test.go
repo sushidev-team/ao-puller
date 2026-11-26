@@ -32,6 +32,56 @@ func writeTestConfig(t *testing.T, body string) string {
 
 const minimalConfig = "[defaults]\nglobal_cap = 4\nconcurrency_cap = 2\n"
 
+func TestUseHomebrewPHPOverridesOnlyTheFailedProjectHook(t *testing.T) {
+	path := writeTestConfig(t, minimalConfig+`post_create = ["first", "composer install", "last"]
+[[project]]
+name = "nori"
+path = "/repo/nori"
+[[project]]
+name = "other"
+path = "/repo/other"
+`)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "brew"), []byte("#!/bin/sh\nexit 1\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	svc := &ConfigService{}
+	if err := svc.UseHomebrewPHP("nori", "8.5; nope", ""); err == nil {
+		t.Fatal("accepted an invalid version")
+	}
+	if err := svc.UseHomebrewPHP("nori", "8.5", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.UseHomebrewPHP("nori", "8.4", ""); err == nil {
+		t.Fatal("stale action rewrote the new hook")
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := cfg.ProjectByName("nori")
+	want := []string{"first", "brew install shivammathur/php/php@8.5", `PATH="$(brew --prefix shivammathur/php/php@8.5)/bin:$PATH" composer install`, "last"}
+	if p.Inherits.PostCreate || !reflect.DeepEqual(p.PostCreate, want) {
+		t.Fatalf("nori hook = %v", p.PostCreate)
+	}
+	other := cfg.ProjectByName("other")
+	if !other.Inherits.PostCreate || !reflect.DeepEqual(other.PostCreate, []string{"first", "composer install", "last"}) {
+		t.Fatalf("other hook = %v", other.PostCreate)
+	}
+	if err := svc.UseHomebrewPHP("nori", "8.6", "8.5"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revised := cfg.ProjectByName("nori").PostCreate
+	if len(revised) != len(want) || !strings.Contains(revised[1], "php@8.6") || !strings.Contains(revised[2], "php@8.6") {
+		t.Fatalf("revised hooks = %v", revised)
+	}
+}
+
 func TestSaveSettingsWithInactiveUnfinishedPickup(t *testing.T) {
 	path := writeTestConfig(t, minimalConfig+`dedup_mode = "label"
 [[project]]

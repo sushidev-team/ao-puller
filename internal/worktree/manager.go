@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -372,12 +373,44 @@ func (m *Manager) Prepare(ctx context.Context, p config.Project, dir string) err
 		cmd.Stderr = &errb
 		if err := cmd.Run(); err != nil {
 			if msg := strings.TrimSpace(errb.String()); msg != "" {
+				if strings.TrimSpace(command) == "composer install" && cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 2 {
+					msg = composerInstallDetail(msg)
+				}
 				return fmt.Errorf("worktree: post_create %q: %w: %s", command, err, msg)
 			}
 			return fmt.Errorf("worktree: post_create %q: %w", command, err)
 		}
 	}
 	return nil
+}
+
+// Composer's generic lock-file troubleshooting suggests changing dependencies
+// even when the branch simply needs another PHP runtime on the host.
+var composerRootPHP = regexp.MustCompile(`(?m)^\s*- Root composer\.json requires php ([^\r\n]+?) but your php version \(([0-9]+\.[0-9]+\.[0-9]+)\) does not satisfy that requirement\.[ \t]*$`)
+
+func composerInstallDetail(stderr string) string {
+	match := composerRootPHP.FindStringSubmatch(stderr)
+	if match == nil {
+		return stderr
+	}
+	hint := fmt.Sprintf("This checkout requires PHP %s. The setup hook ran on the host with PHP %s. Select a compatible host PHP for this hook and retry.", match[1], match[2])
+	// Keep every other diagnostic, including additional platform failures.
+	// Only condense the standard install preamble and the explained problem.
+	var other []string
+	for _, line := range strings.Split(stderr, "\n") {
+		switch strings.TrimSpace(line) {
+		case "", "Installing dependencies from lock file (including require-dev)", "Installing dependencies from lock file",
+			"Verifying lock file contents can be installed on current platform.",
+			"Your lock file does not contain a compatible set of packages. Please run composer update.",
+			"Problem 1", strings.TrimSpace(match[0]):
+		default:
+			other = append(other, line)
+		}
+	}
+	if len(other) > 0 {
+		return hint + "\n" + strings.Join(other, "\n")
+	}
+	return hint
 }
 
 // Dirty reports whether dir has uncommitted changes, using the same check

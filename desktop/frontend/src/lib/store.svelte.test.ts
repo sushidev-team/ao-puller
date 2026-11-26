@@ -17,6 +17,8 @@ const { Kill, StopDaemon, CloseSessionShells, Dev, SwitchAgent, OpenManual, Open
 
 vi.mock("@bindings/desktop", () => ({
   DaemonService: {
+    Open: vi.fn(),
+    OpenPR: vi.fn(),
     Kill: (...a: unknown[]) => Kill(...a),
     StopDaemon: () => StopDaemon(),
     Dev: (...a: unknown[]) => Dev(...a),
@@ -29,13 +31,59 @@ vi.mock("@bindings/desktop", () => ({
     Projects: vi.fn(),
     Status: vi.fn(),
   },
-  ConfigService: { ConfigExists: vi.fn(), SandboxLoginNeeded: vi.fn(), SandboxTabLoginNeeded: vi.fn() },
+  ConfigService: { UseHomebrewPHP: vi.fn(), ConfigExists: vi.fn(), SandboxLoginNeeded: vi.fn(), SandboxTabLoginNeeded: vi.fn() },
   TalkService: { Ended: () => Ended() },
   TermService: { CloseSessionShells: (...a: unknown[]) => CloseSessionShells(...a) },
 }));
 
 const { store, dirtyWorktreeRefusal } = await import("./store.svelte");
 const { confirm } = await import("./confirm.svelte");
+const { ConfigService, DaemonService } = await import("@bindings/desktop");
+
+describe("PR setup recovery", () => {
+  const failed = 'worktree: post_create "composer install": exit status 2: ';
+  const legacy = 'Root composer.json requires php ~8.5.13 but your php version (8.5.12) does not satisfy that requirement.';
+  const current = 'This checkout requires PHP ~8.5.13. The setup hook ran on the host with PHP 8.5.12.';
+  const rolledBack = ' (worktree rolled back)';
+
+  it.each([legacy, current])("repairs the project on click and retries the same agent checkout", async (reason) => {
+    const args = { project: "nori", branch: "deps", number: 42, isFork: false };
+    const open = vi.mocked(DaemonService.OpenPR);
+    open.mockRejectedValueOnce(new Error(failed + reason + rolledBack)).mockResolvedValueOnce({ sessionId: "ok" } as never);
+    await store.openPr(args);
+    expect(store.flash?.action?.label).toBe("Set up PHP 8.5 and retry");
+    expect(ConfigService.UseHomebrewPHP).not.toHaveBeenCalled();
+    await store.flash!.action!.run();
+    expect(ConfigService.UseHomebrewPHP).toHaveBeenCalledWith("nori", "8.5", "");
+    expect(open.mock.calls).toEqual([[args], [args]]);
+    expect(store.flash?.kind).toBe("good");
+  });
+
+  it("keeps a config failure visible without retrying the shell", async () => {
+    vi.mocked(DaemonService.Open).mockRejectedValueOnce(new Error(failed + current + rolledBack));
+    vi.mocked(ConfigService.UseHomebrewPHP).mockRejectedValueOnce(new Error("hook changed"));
+    await store.open("nori", "42");
+    await store.flash!.action!.run();
+    expect(DaemonService.Open).toHaveBeenCalledTimes(1);
+    expect(store.flash?.text).toContain("hook changed");
+  });
+
+  it.each(["/opt/homebrew/opt/php@8.4", "$(brew --prefix shivammathur/php/php@8.4)"])("updates a previous versioned hook in place", async (prefix) => {
+    const hook = JSON.stringify(`PATH="${prefix}/bin:$PATH" composer install`);
+    vi.mocked(DaemonService.Open).mockRejectedValueOnce(new Error(`worktree: post_create ${hook}: exit status 2: ` + legacy + rolledBack));
+    await store.open("nori", "42");
+    await store.flash!.action!.run();
+    expect(ConfigService.UseHomebrewPHP).toHaveBeenCalledWith("nori", "8.5", "8.4");
+    expect(DaemonService.Open).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([failed + legacy + " (worktree kept)", failed + legacy.replace("~", "^") + rolledBack, "failed to fetch"])("keeps other errors as plain toasts", async (reason) => {
+    vi.mocked(DaemonService.Open).mockRejectedValueOnce(new Error(reason));
+    await store.open("nori", "42");
+    expect(store.flash?.kind).toBe("bad");
+    expect(store.flash?.action).toBeUndefined();
+  });
+});
 
 beforeEach(() => {
   vi.clearAllMocks();

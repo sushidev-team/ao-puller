@@ -747,6 +747,31 @@ func TestPreparePostCreateAbortsOnFirstFailure(t *testing.T) {
 	}
 }
 
+func TestPrepareExplainsComposerPHPRequirement(t *testing.T) {
+	const mismatch = "    - Root composer.json requires php ~8.5.13 but your php version (8.5.12) does not satisfy that requirement."
+	const stderr = "Installing dependencies from lock file (including require-dev)\n" +
+		"Verifying lock file contents can be installed on current platform.\n" +
+		"Your lock file does not contain a compatible set of packages. Please run composer update.\n\n  Problem 1\n" + mismatch
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "composer"), []byte("#!/bin/sh\ncat >&2 <<'END'\n"+stderr+"\nEND\nexit 2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := testProject(t.TempDir())
+	p.Env = map[string]string{"PATH": bin + string(os.PathListSeparator) + os.Getenv("PATH")}
+	p.PostCreate = []string{"composer install"}
+	err := (&Manager{}).Prepare(context.Background(), p, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "requires PHP ~8.5.13") || !strings.Contains(err.Error(), "host with PHP 8.5.12") || strings.Contains(err.Error(), "composer update") {
+		t.Fatalf("expected the host PHP mismatch and remedy, got %v", err)
+	}
+	const extra = "  Problem 2\n    - Required extension ext-zip is missing."
+	if got := composerInstallDetail(stderr + "\n" + extra); !strings.Contains(got, extra) {
+		t.Errorf("lost additional failure: %s", got)
+	}
+	if got := composerInstallDetail(extra); got != extra {
+		t.Errorf("changed unrelated failure: %s", got)
+	}
+}
+
 func TestListReturnsOnlyRegisteredDirs(t *testing.T) {
 	root, repo := t.TempDir(), t.TempDir()
 	base := filepath.Join(root, "nori")

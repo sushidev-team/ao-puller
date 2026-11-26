@@ -621,6 +621,13 @@ export function TransportTokens(): $CancellablePromise<string[] | null> {
 }
 
 /**
+ * UseHomebrewPHP scopes the versioned runtime to this project's Composer hook.
+ */
+export function UseHomebrewPHP(project: string, minor: string, previous: string): $CancellablePromise<void> {
+    return $Call.ByID(2905849511, project, minor, previous);
+}
+
+/**
  * ValidateLinearKey checks a key against Linear's API (Viewer), so the setup
  * screen can confirm it before writing config. Bounded to 15s.
  */

@@ -21,6 +21,10 @@ export function ClearSandboxToken(): Promise<void> {
   return unsupported("ConfigService.ClearSandboxToken", CONFIG);
 }
 
+export function UseHomebrewPHP(_project: string, _minor: string, _previous: string): Promise<void> {
+  return unsupported("ConfigService.UseHomebrewPHP", CONFIG);
+}
+
 /** LOCAL: a connected daemon has a config, and `false` would start a wizard that configures a Mac. */
 export function ConfigExists(): Promise<boolean> {
   return Promise.resolve(true);
@@ -315,6 +319,7 @@ export const ROUTES: Routes<typeof Gen.ConfigService> = {
   AddGroup: { kind: "platform", reason: CONFIG },
   AddProjectsFromFolder: { kind: "platform", reason: CONFIG },
   ClearSandboxToken: { kind: "platform", reason: CONFIG },
+  UseHomebrewPHP: { kind: "platform", reason: CONFIG },
   ConfigExists: { kind: "local" },
   AddStackMembersFromFolder: { kind: "platform", reason: CONFIG },
   CreateStack: { kind: "platform", reason: CONFIG },

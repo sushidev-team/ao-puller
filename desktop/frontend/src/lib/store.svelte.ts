@@ -25,6 +25,7 @@ import type {
 import { legacySortRank, sortRank } from "./theme";
 import { displayName } from "./slug";
 import { confirm } from "./confirm.svelte";
+import { nav } from "./nav.svelte";
 import { SSH_REMOTE_OUTLIVES } from "./ssh";
 
 type AgentKind = "claude" | "codex" | "opencode";
@@ -391,7 +392,7 @@ class Store {
 
   // --- actions (each flashes its outcome) -----------------------------------
 
-  private async act<T>(fn: () => Promise<T>, ok: string | ((r: T) => string)): Promise<T | undefined> {
+  private async act<T>(fn: () => Promise<T>, ok: string | ((r: T) => string), recovery?: (error: string) => FlashOptions | undefined): Promise<T | undefined> {
     try {
       const r = await fn();
       const msg = typeof ok === "function" ? ok(r) : ok;
@@ -399,7 +400,8 @@ class Store {
       void this.refresh();
       return r;
     } catch (err) {
-      this.setFlash(String(err), "bad");
+      const message = String(err);
+      this.setFlash(message, "bad", recovery?.(message));
       return undefined;
     }
   }
@@ -679,7 +681,41 @@ class Store {
   }
   async open(project: string, ref: string) {
     if (!(await sandboxLogin.ensure(project))) return undefined;
-    return this.act(() => DaemonService.Open(project, ref), `opened ${ref}`);
+    return this.openCheckout(project, () => DaemonService.Open(project, ref), `opened ${ref}`);
+  }
+
+  private openCheckout<T>(project: string, open: () => Promise<T>, success: string) {
+    return this.act(open, success, (error) => {
+      // A clean rollback can be retried. A retained worktree needs its owner's attention.
+      if (!error.endsWith("(worktree rolled back)")) return;
+      const quoted = /worktree: post_create "([^\n]*?)": exit status 2:/.exec(error)?.[1];
+      if (!quoted) return;
+      const hook = quoted.replaceAll('\\"', '"');
+      const previous = /^PATH="(?:\$\(brew --prefix shivammathur\/php\/php@(\d+\.\d+)\)|\/(?:opt\/homebrew|usr\/local)\/opt\/php@(\d+\.\d+))\/bin:\$PATH" composer install$/.exec(hook);
+      const previousMinor = previous?.[1] ?? previous?.[2] ?? "";
+      if (hook !== "composer install" && !previousMinor) return;
+      // Older daemons relay Composer's original wording. Only a tilde with a
+      // patch specifies the minor series a versioned Homebrew formula tracks.
+      const minor = /(?:This checkout requires PHP|Root composer\.json requires php) ~(\d{1,2}\.\d{1,2})\.\d+(?:\. The setup hook ran on the host with PHP| but your php version \()/.exec(error)?.[1];
+      if (!minor || minor === previousMinor) return;
+      return {
+        description: `Use Homebrew’s shivammathur/php formula for ${project}’s Composer hook. Homebrew may update shared dependencies.`,
+        action: {
+          label: `Set up PHP ${minor} and retry`,
+          run: async () => {
+            this.setFlash(`Setting up PHP ${minor} for ${project}…`);
+            try {
+              await ConfigService.UseHomebrewPHP(project, minor, previousMinor);
+            } catch (err) {
+              this.setFlash(String(err), "bad");
+              return;
+            }
+            const opened = await this.act(open, success);
+            if (opened && nav.view === "prpicker" && nav.project === project) nav.goCockpit(project);
+          },
+        },
+      };
+    });
   }
   /**
    * Send one message to every live agent of a project. The daemon types it into
@@ -716,7 +752,7 @@ class Store {
   }
   async openPr(a: OpenPrArgs) {
     if (!(await sandboxLogin.ensure(a.project))) return undefined;
-    return this.act(() => DaemonService.OpenPR(a), `opened PR #${a.number}`);
+    return this.openCheckout(a.project, () => DaemonService.OpenPR(a), `opened PR #${a.number}`);
   }
   async openTicket(a: OpenTicketArgs) {
     if (this.starting.some((t) => t.issue === a.identifier)) return undefined; // already travelling
