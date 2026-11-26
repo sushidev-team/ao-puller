@@ -82,7 +82,8 @@ func (d *Daemon) notifyUserReady(ctx context.Context, id string) {
 		subtitle = s.Issue + " · " + subtitle
 	}
 	n.Notify(ctx, notify.Note{
-		Title: "Lola · PR ready", Subtitle: subtitle,
+		SessionID: session.BaseID(s.ID),
+		Title:     "Lola · PR ready", Subtitle: subtitle,
 		Body: checks + " · No open review threads",
 		URL:  pr.URL, Priority: notify.Action, ReadyForUser: true,
 	})
@@ -114,7 +115,7 @@ func (d *Daemon) notifyAgentInput(ctx context.Context, s session.Session, n noti
 	}
 	d.reactSave()
 	// Do not put raw permission commands or transcript text on the lock screen.
-	n.Notify(ctx, notify.Note{Title: "Lola · " + title, Subtitle: issueLabel(s), Body: action, Priority: notify.Urgent})
+	n.Notify(ctx, notify.Note{SessionID: session.BaseID(s.ID), Title: "Lola · " + title, Subtitle: issueLabel(s), Body: action, Priority: notify.Urgent})
 }
 
 func readyNotificationCandidate(s session.Session) bool {
@@ -187,7 +188,8 @@ func (d *Daemon) noteKeyAgent(ctx context.Context, s session.Session, locked boo
 		return
 	}
 	n.Notify(ctx, notify.Note{
-		Title: "Lola · Unlock your SSH key agent", Subtitle: issueLabel(s),
+		SessionID: session.BaseID(s.ID),
+		Title:     "Lola · Unlock your SSH key agent", Subtitle: issueLabel(s),
 		Body:     "A push or fetch was refused by the key agent. Unlock 1Password on the host, then tell the agent to retry.",
 		Priority: notify.Urgent,
 	})

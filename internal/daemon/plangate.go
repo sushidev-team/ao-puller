@@ -131,9 +131,10 @@ func (d *Daemon) notifyPlan(s session.Session) {
 		return
 	}
 	go n.Notify(context.Background(), notify.Note{
-		Title:    "Plan ready for approval",
-		Body:     fmt.Sprintf("%s: the agent submitted a plan (round %d) — approve or request changes", issueLabel(s), s.PlanRound),
-		Priority: notify.Urgent,
+		SessionID: session.BaseID(s.ID),
+		Title:     "Plan ready for approval",
+		Body:      fmt.Sprintf("%s: the agent submitted a plan (round %d) — approve or request changes", issueLabel(s), s.PlanRound),
+		Priority:  notify.Urgent,
 	})
 }
 

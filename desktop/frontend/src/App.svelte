@@ -12,6 +12,7 @@
   import { toggleGitWorkspace } from "$lib/workspacenav";
   import { openShell, newSessionHere } from "$lib/projectActions";
   import { onMount } from "svelte";
+  import { DaemonService } from "@bindings/desktop";
   import { Events, Window } from "@wailsio/runtime";
   import { store, type SessionInfo } from "$lib/store.svelte";
   import { updates } from "$lib/update.svelte";
@@ -78,6 +79,8 @@
 
   onMount(() => {
     store.start();
+    const stopNotificationClicks = Events.On("app:notification-click", openNotificationSession);
+    void openNotificationSession();
     // Load the version + start launch and periodic update checks so the
     // sidebar's utility row can surface a badge when a release is out.
     void updates.init();
@@ -88,8 +91,21 @@
     // The Session menu's items + their ⌘ accelerators (see installAppMenu). They
     // name an action; the target is the selection, which only the frontend knows.
     Events.On("app:session-action", (e: { data: string }) => sessionAction(e.data));
-    return () => updates.stop();
+    return () => { stopNotificationClicks(); updates.stop(); };
   });
+
+  async function openNotificationSession() {
+    const id = await DaemonService.TakeNotificationSession();
+    if (!id) return;
+    preview.visible = false;
+    sessionMenu.close();
+    if (nav.overlay && !confirm.request && !overlayClose.request()) nav.closeOverlay();
+    nav.pendingMode = null;
+    nav.setTriage("");
+    nav.sidebarQuery = "";
+    nav.scopeTo(store.sessionById(id)?.project ?? "");
+    nav.openSession(id);
+  }
 
   let previewWindow = $state<PreviewWorkspace>();
   const previewOpen = $derived(!!preview.request);

@@ -24,7 +24,19 @@ import (
 // lifecycleMu serializes the check-then-act Start/Stop/Restart sequences so two
 // UI-driven lifecycle calls can't race into a double spawn or a spawn-vs-stop.
 type DaemonService struct {
-	lifecycleMu sync.Mutex
+	lifecycleMu         sync.Mutex
+	notificationMu      sync.Mutex
+	notificationSession string
+}
+
+// TakeNotificationSession consumes the most recent click. The frontend reads
+// this both on mount and on a click event, so a cold launch cannot lose it.
+func (s *DaemonService) TakeNotificationSession() string {
+	s.notificationMu.Lock()
+	defer s.notificationMu.Unlock()
+	id := s.notificationSession
+	s.notificationSession = ""
+	return id
 }
 
 // --- health / lifecycle -----------------------------------------------------

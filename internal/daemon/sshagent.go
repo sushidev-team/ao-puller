@@ -177,7 +177,7 @@ func (d *Daemon) handleSSHAgentRequest(id string, a protocol.SSHAgentRequestArgs
 	if created {
 		d.sshIndexConn(connID, s.ID)
 		d.logf("", "ssh: %s asked for %s (conn %s)", s.ID, h.ID(), connID)
-		d.sshNotify(notify.Urgent, "Connection requested: "+h.DisplayName(), issueLabel(s)+": waiting for your go.")
+		d.sshNotify(s.ID, notify.Urgent, "Connection requested: "+h.DisplayName(), issueLabel(s)+": waiting for your go.")
 	}
 	out.Inbox = d.sshInbox(s.ID)
 	return out, nil
@@ -341,7 +341,7 @@ func (d *Daemon) handleSSHAgentRun(id string, a protocol.SSHAgentRunArgs) (proto
 		if out != nil {
 			body += " · command " + out.ID
 		}
-		d.sshNotify(notify.Urgent, "Approval needed: "+h.DisplayName(), body+". Open Lola to read it.")
+		d.sshNotify(s.ID, notify.Urgent, "Approval needed: "+h.DisplayName(), body+". Open Lola to read it.")
 	}
 	if rf == nil && out != nil && out.Status == protocol.SSHBlockQueued {
 		d.sshDispatch(store, connID)

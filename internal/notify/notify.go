@@ -52,17 +52,19 @@ func (p Priority) String() string {
 
 // Channel names, used as keys in Routing and in the internal registry.
 const (
-	ChannelDesktop = "desktop"
-	ChannelSlack   = "slack"
+	ChannelDesktop         = "desktop"
+	ChannelSlack           = "slack"
+	DesktopNotificationArg = "--post-desktop-notification"
 )
 
 // Note is a single notification. Subtitle, Body and URL may be empty.
 type Note struct {
-	Title    string
-	Subtitle string // short session/PR identity, never a raw URL
-	Body     string
-	Priority Priority
-	URL      string
+	SessionID string // desktop click target; omitted for workspace-wide alerts
+	Title     string
+	Subtitle  string // short session/PR identity, never a raw URL
+	Body      string
+	Priority  Priority
+	URL       string
 	// ReadyForUser admits a verified completion to the desktop channel.
 	// Other desktop notes must be Urgent (a human intervention is required).
 	// Routine progress still follows priority routing to non-desktop channels.

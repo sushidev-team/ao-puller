@@ -641,6 +641,14 @@ export function SwitchAgent(a: protocol$0.SwitchAgentArgs): $CancellablePromise<
 }
 
 /**
+ * TakeNotificationSession consumes the most recent click. The frontend reads
+ * this both on mount and on a click event, so a cold launch cannot lose it.
+ */
+export function TakeNotificationSession(): $CancellablePromise<string> {
+    return $Call.ByID(47981435);
+}
+
+/**
  * Tickets browses a project's Linear issues. scope is "mine" (default) or "team".
  */
 export function Tickets(project: string, scope: string): $CancellablePromise<protocol$0.TicketsData> {

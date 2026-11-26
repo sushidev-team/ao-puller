@@ -130,6 +130,9 @@ func TestReadyNotificationRequiresFinishedWork(t *testing.T) {
 			ready := 0
 			for _, note := range n.notes() {
 				if note.ReadyForUser {
+					if note.SessionID != s.ID {
+						t.Fatalf("banner targets %q, want %q", note.SessionID, s.ID)
+					}
 					ready++
 				}
 			}
@@ -214,7 +217,7 @@ func TestAgentInputNotificationOncePerEpisode(t *testing.T) {
 				return
 			}
 			note := n.notes()[0]
-			if note.Priority != notify.Urgent || strings.Contains(note.Body, "secret command") {
+			if note.SessionID != s.ID || note.Priority != notify.Urgent || strings.Contains(note.Body, "secret command") {
 				t.Fatalf("note: %+v", note)
 			}
 			d.sessions = session.NewStore(filepath.Join(d.home, "state"))
@@ -299,6 +302,11 @@ func TestReadyNotificationStackLanes(t *testing.T) {
 	d.notifyUserReady(context.Background(), s.ID)
 	if len(n.notes()) != 2 {
 		t.Fatalf("lane alerts: %+v", n.notes())
+	}
+	for _, note := range n.notes() {
+		if note.SessionID != s.ID {
+			t.Errorf("lane alert opens %q, want owning session %q", note.SessionID, s.ID)
+		}
 	}
 	root, _ := d.sessions.Get(s.ID)
 	if root.ReadyNotified != "" || root.Apps[0].ReadyNotified == "" || root.Apps[1].ReadyNotified == "" {

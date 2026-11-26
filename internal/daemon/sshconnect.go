@@ -230,9 +230,10 @@ func (d *Daemon) sshMarkDisconnected(store *sshstore.Store, connID string) {
 	d.ssh.prompts.forget(connID)
 	now := d.ssh.now()
 	var busy int
-	var label string
+	var label, sessionID string
 	var refuse []string
 	err := store.Update(func(st *sshstore.State) error {
+		sessionID = st.Session
 		c := st.Conn(connID)
 		if c == nil || c.Terminal() {
 			return nil
@@ -260,7 +261,7 @@ func (d *Daemon) sshMarkDisconnected(store *sshstore.Store, connID string) {
 		d.logf("", "ssh: record disconnect of %s: %v", connID, err)
 	}
 	if busy > 0 {
-		d.sshNotify(notify.Action, "Connection lost: "+label, fmt.Sprintf("%d commands were running or waiting.", busy))
+		d.sshNotify(sessionID, notify.Action, "Connection lost: "+label, fmt.Sprintf("%d commands were running or waiting.", busy))
 	}
 	if len(refuse) > 0 {
 		d.sshDispatch(store, connID)
@@ -495,9 +496,10 @@ func (d *Daemon) sshMonitorOnce(store *sshstore.Store, connID string, undetermin
 }
 
 func (d *Daemon) sshMarkAuthenticating(store *sshstore.Store, connID string) {
-	var label string
+	var label, sessionID string
 	var notifyNow bool
 	err := store.Update(func(st *sshstore.State) error {
+		sessionID = st.Session
 		c := st.Conn(connID)
 		if c == nil || c.State != protocol.SSHConnConnecting {
 			return nil
@@ -513,7 +515,7 @@ func (d *Daemon) sshMarkAuthenticating(store *sshstore.Store, connID string) {
 		d.logf("", "ssh: record %s: %v", connID, err)
 	}
 	if notifyNow {
-		d.sshNotify(notify.Urgent, "Sign in: "+label, "Waiting for you to sign in.")
+		d.sshNotify(sessionID, notify.Urgent, "Sign in: "+label, "Waiting for you to sign in.")
 	}
 }
 

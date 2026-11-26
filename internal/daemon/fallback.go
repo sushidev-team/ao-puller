@@ -116,10 +116,11 @@ func (d *Daemon) maybeFallback(ctx context.Context, s session.Session) {
 
 	if !ok {
 		notifier.Notify(ctx, notify.Note{
-			Title:    "Agent hit its usage limit",
-			Body:     fmt.Sprintf("%s: %s hit its usage limit and no fallback agent is available (set agent_fallback and install its binary)", issueLabel(s), cur),
-			Priority: notify.Urgent,
-			URL:      prURL(s),
+			SessionID: session.BaseID(s.ID),
+			Title:     "Agent hit its usage limit",
+			Body:      fmt.Sprintf("%s: %s hit its usage limit and no fallback agent is available (set agent_fallback and install its binary)", issueLabel(s), cur),
+			Priority:  notify.Urgent,
+			URL:       prURL(s),
 		})
 		d.logf("", "fallback: %s is quota-limited on %s and no fallback is available", s.ID, cur)
 		return
@@ -127,10 +128,11 @@ func (d *Daemon) maybeFallback(ctx context.Context, s session.Session) {
 
 	if !auto {
 		notifier.Notify(ctx, notify.Note{
-			Title:    "Agent hit its usage limit",
-			Body:     fmt.Sprintf("%s: %s hit its usage limit — switch the session to %s to continue (or set reactions.agent_fallback.auto = true)", issueLabel(s), cur, next),
-			Priority: notify.Urgent,
-			URL:      prURL(s),
+			SessionID: session.BaseID(s.ID),
+			Title:     "Agent hit its usage limit",
+			Body:      fmt.Sprintf("%s: %s hit its usage limit — switch the session to %s to continue (or set reactions.agent_fallback.auto = true)", issueLabel(s), cur, next),
+			Priority:  notify.Urgent,
+			URL:       prURL(s),
 		})
 		d.logf("", "fallback: %s is quota-limited on %s; suggesting %s (auto off)", s.ID, cur, next)
 		return
@@ -139,10 +141,11 @@ func (d *Daemon) maybeFallback(ctx context.Context, s session.Session) {
 	if err := d.doSwitchAgent(ctx, s, next, "hit its usage limit"); err != nil {
 		d.logf("", "fallback: %s auto-switch %s → %s failed: %v", s.ID, cur, next, err)
 		notifier.Notify(ctx, notify.Note{
-			Title:    "Agent fallback failed",
-			Body:     fmt.Sprintf("%s: could not switch from %s to %s: %v", issueLabel(s), cur, next, err),
-			Priority: notify.Urgent,
-			URL:      prURL(s),
+			SessionID: session.BaseID(s.ID),
+			Title:     "Agent fallback failed",
+			Body:      fmt.Sprintf("%s: could not switch from %s to %s: %v", issueLabel(s), cur, next, err),
+			Priority:  notify.Urgent,
+			URL:       prURL(s),
 		})
 		return
 	}

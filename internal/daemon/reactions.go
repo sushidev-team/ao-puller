@@ -593,10 +593,11 @@ func (d *Daemon) reactCIFailed(ctx context.Context, s session.Session, r config.
 			d.stashEscalationSummary(s.ID, summary)
 		}
 		notifier.Notify(ctx, notify.Note{
-			Title:    "CI still failing — needs a human",
-			Body:     body,
-			Priority: notify.Urgent,
-			URL:      prURL(s),
+			SessionID: session.BaseID(s.ID),
+			Title:     "CI still failing — needs a human",
+			Body:      body,
+			Priority:  notify.Urgent,
+			URL:       prURL(s),
 		})
 		d.logf("", "react: %s CI failed %d time(s) — escalated to a human", s.ID, retries)
 		return

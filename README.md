@@ -979,9 +979,10 @@ queue stay quiet. Questions alert once per waiting episode; ready PRs once per
 head revision, with guards saved across daemon restarts. These checks run
 on the observer cycle (normally about 30 seconds).
 
-Banners use macOS Notification Center through `osascript`; macOS notification
-permissions and Focus settings still apply. The daemon sends them even when
-the Lola desktop app is closed.
+With Lola.app installed, clicking a new macOS banner opens the session that
+triggered it, including when the app was closed. Allow notifications for Lola
+when macOS first asks. Focus settings still apply. CLI-only installations
+continue to receive AppleScript banners.
 
 | Key | Type | Description |
 | --- | --- | --- |

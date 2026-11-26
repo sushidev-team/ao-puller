@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sushidev-team/lola/internal/config"
+	"github.com/sushidev-team/lola/internal/notify"
 	"github.com/sushidev-team/lola/internal/preview"
 	"github.com/sushidev-team/lola/internal/protocol"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -119,6 +120,12 @@ func repaintWindowCanvas(themeID string) {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == notify.DesktopNotificationArg {
+		if err := postDesktopNotification(os.Stdin); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	ensurePATH()
 	// The default sandbox image's tag follows this build (config.DefaultSandboxImage).
 	config.SetLolaVersion(version)
@@ -204,6 +211,22 @@ func main() {
 		}
 		app.Event.Emit(evtFilesDropped, FilesDroppedDTO{Target: target, Files: e.Context().DroppedFiles()})
 	})
+
+	if err := listenForNotificationClicks(func(id string) {
+		daemon.notificationMu.Lock()
+		daemon.notificationSession = id
+		daemon.notificationMu.Unlock()
+		go func() {
+			win.Show()
+			if win.IsMinimised() {
+				win.UnMinimise()
+			}
+			win.Focus()
+			app.Event.Emit("app:notification-click")
+		}()
+	}); err != nil {
+		log.Printf("desktop notifications: %v", err)
+	}
 
 	newStatusBarMenu(app, win)
 

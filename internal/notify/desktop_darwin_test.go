@@ -4,8 +4,12 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestOsascriptArgv(t *testing.T) {
@@ -59,10 +63,7 @@ func TestDesktopSendUsesSeam(t *testing.T) {
 		return nil
 	}
 
-	d := newDesktopChannel()
-	if d == nil {
-		t.Fatal("newDesktopChannel returned nil on darwin")
-	}
+	d := &desktopChannel{executable: func(context.Context) (string, error) { return "", nil }}
 	if err := d.send(context.Background(), Note{Title: "T", Body: "B"}); err != nil {
 		t.Fatalf("send: %v", err)
 	}
@@ -70,4 +71,27 @@ func TestDesktopSendUsesSeam(t *testing.T) {
 	if len(gotArgv) != 3 || gotArgv[0] != "/usr/bin/osascript" || gotArgv[1] != "-e" || gotArgv[2] != want {
 		t.Fatalf("seam got argv %v, want [/usr/bin/osascript -e %q]", gotArgv, want)
 	}
+}
+
+func TestDesktopBannerPassesSessionToBundle(t *testing.T) {
+	dir := t.TempDir()
+	sender := filepath.Join(dir, "Lola")
+	script := "#!/bin/sh\n[ \"$1\" = " + DesktopNotificationArg + " ] || exit 1\ncat > \"$0.json\"\n"
+	if err := os.WriteFile(sender, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	d := desktopChannel{executable: func(context.Context) (string, error) { return sender, nil }}
+	want := Note{SessionID: "lola-42", Title: "PR ready", Subtitle: "APP-42", Body: "A quoted \"message\""}
+	if err := d.send(context.Background(), want); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+		raw, _ := os.ReadFile(sender + ".json")
+		var got Note
+		if json.Unmarshal(raw, &got) == nil && got == want {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("bundle did not receive the session and banner content")
 }

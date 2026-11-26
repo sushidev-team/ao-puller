@@ -5,12 +5,13 @@ import { PreviewService } from "@bindings/desktop";
 
 // One Proxy per service: anything a test does not name answers null, as an old daemon's field would.
 const stop = vi.hoisted(() => vi.fn());
+const takeNotification = vi.hoisted(() => vi.fn().mockResolvedValue(""));
 const handlers = vi.hoisted(() => new Map<string, (e: { data: unknown }) => void>());
 vi.mock("@bindings/desktop", () => {
   const svc = (own: Record<string, unknown> = {}) => new Proxy(own, { get: (t, k: string) => t[k] ?? (async () => null) });
   return {
     SSHService: svc({ Timeline: async () => ({ connections: null, items: [], lastSeq: 0 }), Hosts: async () => ({ hosts: [] }) }),
-    DaemonService: svc({ ReviewPackages: async () => ({ packages: [] }), Alive: async () => true, Sessions: () => new Promise(() => {}), Projects: async () => ({}), Status: async () => null }),
+    DaemonService: svc({ TakeNotificationSession: takeNotification, ReviewPackages: async () => ({ packages: [] }), Alive: async () => true, Sessions: () => new Promise(() => {}), Projects: async () => ({}), Status: async () => null }),
     ConfigService: svc({ ConfigExists: async () => true, GetTheme: async () => "" }),
     TermService: svc({ Shells: async () => [], CaptureMany: async () => ({}) }),
     TalkService: svc({ State: async () => ({ caps: {}, composer: "unknown", feedSeq: 0, health: "ok" }), Stop: stop }),
@@ -98,6 +99,19 @@ afterEach(() => {
 });
 
 describe("project workspace toolbar", () => {
+  it("opens the clicked notification's session on launch and while another session is open", async () => {
+    takeNotification.mockResolvedValueOnce(B);
+    await mount([plain(A), plain(B)]);
+    await waitFor(() => expect(nav.focusedTerm).toBe(B));
+    nav.goGit("p");
+    nav.openOverlay("commands");
+    takeNotification.mockResolvedValueOnce(A);
+    handlers.get("app:notification-click")!({ data: null });
+    await waitFor(() => expect(nav.focusedTerm).toBe(A));
+    expect(nav.view).toBe("cockpit");
+    expect(nav.overlay).toBeNull();
+  });
+
   it("routes native ⌘K to the palette and ⌘L to the selected result's actions", async () => {
     await mount([plain(A)]);
     chord("commands");

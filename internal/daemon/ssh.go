@@ -35,6 +35,7 @@ import (
 	"github.com/sushidev-team/lola/internal/config"
 	"github.com/sushidev-team/lola/internal/notify"
 	"github.com/sushidev-team/lola/internal/protocol"
+	"github.com/sushidev-team/lola/internal/session"
 	"github.com/sushidev-team/lola/internal/sshconn"
 	"github.com/sushidev-team/lola/internal/sshelement"
 	"github.com/sushidev-team/lola/internal/sshstore"
@@ -309,7 +310,7 @@ func sshDisplay(c *sshstore.Conn) string {
 
 // sshNotify tells a human without holding up the caller: a notifier can take 15s.
 // Only lola's own sentences and clipped facts go in here.
-func (d *Daemon) sshNotify(prio notify.Priority, title, body string) {
+func (d *Daemon) sshNotify(sessionID string, prio notify.Priority, title, body string) {
 	d.mu.Lock()
 	n := d.notifier
 	d.mu.Unlock()
@@ -320,7 +321,7 @@ func (d *Daemon) sshNotify(prio notify.Priority, title, body string) {
 		defer d.connWg.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		n.Notify(ctx, notify.Note{Title: title, Body: body, Priority: prio})
+		n.Notify(ctx, notify.Note{SessionID: session.BaseID(sessionID), Title: title, Body: body, Priority: prio})
 	}()
 }
 
