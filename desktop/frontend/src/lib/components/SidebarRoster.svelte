@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
-  // Every session in one stable list. Nothing moves by itself: the order is config project order,
+  // Outside Recents the roster is stable: the order is config project order,
   // then when a session first appeared, then its id, and never state or recency, so a row stays
   // where you learned it was. store.sessions sorts attention first, which is why this does not
   // use it.
@@ -17,8 +17,8 @@
   import { reviewWorkspace } from "$lib/reviewworkspace.svelte";
   import { ssh, sshClock } from "$lib/ssh.svelte";
   import { sessionMenu } from "$lib/sessionmenu.svelte";
-  import { endedLine, lastTurnStopped, rosterGroups, stateGlyph } from "$lib/sessionview";
-  import { visibleRoster, rosterActivity } from "$lib/roster";
+  import { endedLine, lastTurnStopped, stateGlyph } from "$lib/sessionview";
+  import { recentSessionGroups, sidebarRosterGroups, rosterActivity } from "$lib/roster";
   import { stageFor, planStage } from "$lib/stage";
   import { isChord } from "$lib/keys";
   import { tooltip } from "$lib/tooltip";
@@ -43,11 +43,18 @@
     return () => clearInterval(t);
   });
   const ended = $derived(talk.endedList().filter((e) => !store.sessionById(e.id)));
-  const visible = $derived(visibleRoster(store.rosterSessions, store.projects.map(p => p.name), name => store.displayNameFor(name), { query: nav.sidebarQuery, triage: nav.triage, scoped: nav.scoped, project: nav.project, scope: makeScope(nav.scopeNames, store.projects) }));
+  const minute = $derived(Math.floor(sshClock.now / 60_000) * 60_000);
+  const groups = $derived(sidebarRosterGroups(nav.recents ? minute : undefined));
   const scope = $derived(makeScope(nav.scopeNames, store.projects) ?? (() => true));
-  const filteredEnded = $derived(ended.filter(e => nav.triage === 'Ended' && scope(e) && (!nav.sidebarQuery.trim() || `${e.title} ${e.issue} ${e.id}`.toLowerCase().includes(nav.sidebarQuery.trim().toLowerCase()))));
+  const filteredEnded = $derived.by(() => {
+    if (nav.triage !== 'Ended') return [];
+    const query = nav.sidebarQuery.trim().toLowerCase();
+    return ended.filter(e => scope(e) && `${e.title} ${e.issue} ${e.id}`.toLowerCase().includes(query));
+  });
+  const endedGroups = $derived(nav.recents ? recentSessionGroups(filteredEnded, minute)
+    : [{ key: 'ended', label: 'Ended', rows: filteredEnded }]);
   // Tickets being started: listed first, since no session exists to sort them by yet.
-  const starting = $derived(nav.triage === 'Ended' ? [] : store.starting.filter((t) => scope(t)));
+  const starting = $derived(nav.recents || nav.triage === 'Ended' ? [] : store.starting.filter((t) => scope(t)));
   let root = $state<HTMLElement>();
   let focusSeen = untrack(() => nav.sidebarFocus);
   $effect(() => {
@@ -59,7 +66,7 @@
       const picked = Array.from(rows ?? []).find(el => el.dataset.rosterRow === nav.selectedId || el.dataset.rosterEnded === nav.selectedId) ?? rows?.[0];
       picked?.focus();
       picked?.scrollIntoView?.({ block: 'nearest' });
-      if (!picked) document.querySelector<HTMLInputElement>('[aria-label="Search sessions"]')?.focus();
+      if (!picked) document.querySelector<HTMLButtonElement>('[aria-label="Filter sessions"]')?.focus();
     });
   });
   function navigate(event: KeyboardEvent) {
@@ -71,6 +78,11 @@
     if (next == null) return;
     event.preventDefault(); event.stopPropagation();
     const button = buttons[Math.max(0, Math.min(buttons.length - 1, next))];
+    if (nav.recents) {
+      // Opening moves a recent row to the top. Arrow through choices, then Enter opens one.
+      button?.focus();
+      return;
+    }
     if (button) {
       nav.openSession(button.dataset.rosterRow || button.dataset.rosterEnded || '', true);
       void tick().then(() => {
@@ -80,13 +92,6 @@
     }
   }
   const STAGE_TEXT = { bad: 'text-bad', orange: 'text-orange', warn: 'text-warn', info: 'text-info', good: 'text-good', done: 'text-magenta', neutral: 'text-faint' };
-  const groups = $derived(
-    rosterGroups(
-      visible,
-      store.projects.map((p) => p.name),
-      (name) => store.displayNameFor(name),
-    ),
-  );
   // Line 2 and the ages are minutes old at their freshest, so the shared one-second clock is more
   // than they need, but it costs nothing extra to read and it stops when nobody does.
   const now = $derived(sshClock.now);
@@ -104,6 +109,10 @@
   const LINE_CLS = { orange: "text-orange", bad: "text-bad", faint: "text-faint" };
 </script>
 
+{#snippet timeHeading(label: string)}
+  <div class="sidebar-project-heading"><h2>{label}</h2></div>
+{/snippet}
+
 <nav bind:this={root} class="sidebar-roster" aria-label="Sessions">
   {#each starting as t (t.issue)}
     <div class="sidebar-session-item compact" role="status" data-roster-starting={t.issue}>
@@ -117,16 +126,19 @@
   {#each groups as g (g.key)}
     {#if g.rows.length}
       <section aria-label={g.label}>
-        <div class="sidebar-project-heading">
-          <h2 class="min-w-0 flex-1">
-            <Button variant="bare" size="xs" class="sidebar-group-toggle" aria-expanded={!collapsed.has(g.key)} aria-controls={`roster-group-${g.key}`} onclick={() => toggleGroup(g.key)}>
-              <Chevron open={!collapsed.has(g.key)} class="text-faint" />
-              <span class="min-w-0 truncate">{g.label}</span><span class="num sidebar-project-count">{g.rows.length}</span>
-            </Button>
-          </h2>
-
-        </div>
-        <div id={`roster-group-${g.key}`} hidden={collapsed.has(g.key)}>
+        {#if nav.recents}
+          {@render timeHeading(g.label)}
+        {:else}
+          <div class="sidebar-project-heading">
+            <h2 class="min-w-0 flex-1">
+              <Button variant="bare" size="xs" class="sidebar-group-toggle" aria-expanded={!collapsed.has(g.key)} aria-controls={`roster-group-${g.key}`} onclick={() => toggleGroup(g.key)}>
+                <Chevron open={!collapsed.has(g.key)} class="text-faint" />
+                <span class="min-w-0 truncate">{g.label}</span><span class="num sidebar-project-count">{g.rows.length}</span>
+              </Button>
+            </h2>
+          </div>
+        {/if}
+        <div id={nav.recents ? undefined : `roster-group-${g.key}`} hidden={!nav.recents && collapsed.has(g.key)}>
         {#each g.rows as s (s.id)}
           {@const glyph = stateGlyph(s, nav.seenAt(s.id))}
           {@const line = rosterActivity(s, now, !!talk.state(s.id)?.queueHeld || lastTurnStopped(views.get(s.id)?.items))}
@@ -137,7 +149,8 @@
           {@const title = s.title || s.branch || s.issue || (s.status === 'shell' ? 'Shell' : 'Session')}
           {@const issue = s.issue && s.issue !== title ? s.issue : ''}
           {@const context = !s.issue && !stage ? (s.location === 'ssh' ? 'SSH' : s.location === 'temporary' ? 'Temporary shell' : s.branch !== title ? s.branch : '') : ''}
-          {@const hasMeta = !!(issue || metadataStage || context || s.hub)}
+          {@const projectLabel = nav.recents && s.project ? store.displayNameFor(s.project) : ""}
+          {@const hasMeta = !!(projectLabel || issue || metadataStage || context || s.hub)}
           {@const waited = glyph.glyph === "◉" ? fluidAgo(s.agentStateSince as unknown as string, now).text : ""}
           <div class="sidebar-session-item" class:selected={open === s.id} class:has-pr={!!s.prNumber} class:dev-active={!!s.devActive} class:compact={!hasMeta || line.compact} class:dormant={glyph.label === 'Gone' || glyph.label === 'Orphaned'}>
           <button
@@ -161,6 +174,7 @@
               <!-- static: the row is itself a <button>, and a nested one would
                    steal its click; the Team view is a press on the chip in the session bar. -->
               {#if s.hub}<HubChip hub={s.hub} static class="max-w-[60%]" />{/if}
+              {#if projectLabel}<span class="min-w-0 truncate text-faint">{projectLabel}</span>{/if}
               {#if issue}<span class="shrink-0 text-ink-2">{issue}</span>{/if}
               {#if metadataStage}<span class="min-w-0 truncate {STAGE_TEXT[metadataStage.tone]}">{issue ? '· ' : ''}{metadataStage.label}</span>{:else if context}<span class="truncate text-faint">{context}</span>{/if}
               {#if line.compact && !atReview && line.text}<span class="min-w-0 truncate text-faint" data-roster-line>· {line.text}</span>{/if}
@@ -202,9 +216,11 @@
     {/if}
   {/each}
 
-  {#if filteredEnded.length}
-    <section aria-label="Ended">
-        {#each filteredEnded as e (e.id)}
+  {#each endedGroups as g (g.key)}
+    {#if g.rows.length}
+      <section aria-label={g.label}>
+        {#if nav.recents}{@render timeHeading(g.label)}{/if}
+        {#each g.rows as e (e.id)}
           {@const merged = (e.prNumber ?? 0) > 0 && e.reason === `PR #${e.prNumber} merged`}
           <button
             type="button"
@@ -220,9 +236,10 @@
             <span class="col-start-2 min-w-0 truncate text-sm text-faint">{endedLine(e, now)}</span>
           </button>
         {/each}
-    </section>
-  {/if}
-  {#if !visible.length && !filteredEnded.length && !starting.length}
-    <p class="px-2 py-4 text-sm text-faint" role="status">{nav.sidebarQuery || nav.scoped ? 'No sessions match these filters.' : nav.triage === 'Ended' ? 'No ended sessions.' : nav.triage ? 'No sessions need you.' : 'No sessions yet. Start one with +.'}</p>
+      </section>
+    {/if}
+  {/each}
+  {#if !groups.some(g => g.rows.length) && !filteredEnded.length && !starting.length}
+    <p class="px-2 py-4 text-sm text-faint" role="status">{nav.sidebarQuery || nav.scoped ? 'No sessions match these filters.' : nav.triage === 'Ended' ? 'No ended sessions.' : nav.triage ? 'No sessions match this filter.' : 'No sessions yet. Start one with +.'}</p>
   {/if}
 </nav>

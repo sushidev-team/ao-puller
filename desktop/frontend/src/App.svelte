@@ -13,7 +13,6 @@
   import { openShell, newSessionHere } from "$lib/projectActions";
   import { onMount } from "svelte";
   import { Events, Window } from "@wailsio/runtime";
-  import { makeScope } from "$lib/scope";
   import { store, type SessionInfo } from "$lib/store.svelte";
   import { updates } from "$lib/update.svelte";
   import { nav } from "$lib/nav.svelte";
@@ -222,16 +221,8 @@
     );
   }
 
-  // The cockpit's visible rows, in the SAME order the table renders (shared with
-  // Cockpit.svelte via scopedSessions) and through the SAME triage filter the
-  // sidebar applies — otherwise arrow-key movement walks a different list than
-  // the one on screen.
-  function cockpitRows(): SessionInfo[] {
-    return visibleRoster(store.rosterSessions, store.projects.map(p => p.name), n => store.displayNameFor(n), { query: nav.sidebarQuery, triage: nav.triage, scoped: nav.scoped, project: nav.project, scope: makeScope(nav.scopeNames, store.projects) });
-  }
-
   function moveSel(delta: number) {
-    const rows = cockpitRows();
+    const rows = visibleRoster();
     if (rows.length === 0) return;
     let i = rows.findIndex((r) => r.id === nav.selectedId);
     i = i < 0 ? 0 : Math.min(rows.length - 1, Math.max(0, i + delta));
@@ -241,7 +232,7 @@
   // Cockpit session navigation + actions. Returns true when a key was consumed
   // (so the caller can preventDefault the browser's own Enter/arrow/space use).
   function cockpitKey(e: KeyboardEvent): boolean {
-    const rows = cockpitRows();
+    const rows = visibleRoster();
     switch (e.key) {
       case "ArrowDown": moveSel(1); return true;
       case "ArrowUp": moveSel(-1); return true;
@@ -418,6 +409,7 @@
       if (e.key === 'Escape') {
         if (nav.sidebarQuery) nav.sidebarQuery = '';
         else if (nav.triage) nav.setTriage('');
+        else if (nav.recents) nav.scopeTo("");
         else if (nav.scoped) nav.goCockpit('');
         e.preventDefault();
         return;
@@ -459,6 +451,7 @@
         if (nav.inGit) nav.returnFromGit();
         else if (nav.view !== "cockpit") nav.goCockpit(nav.scoped ? nav.project : "");
         else if (nav.triage !== "") nav.setTriage("");
+        else if (nav.recents) nav.scopeTo("");
         else if (nav.scoped) nav.goCockpit("");
         return;
     }

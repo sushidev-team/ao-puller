@@ -129,14 +129,6 @@
     return () => clearInterval(poll);
   });
 
-  // Being here is what seeing a finished turn means, so the roster's ● goes when it arrives.
-  const stateSince = $derived(session?.agentStateSince);
-  $effect(() => {
-    const sid = id;
-    stateSince;
-    if (sid) untrack(() => nav.markSeen(sid));
-  });
-
   // Refresh the overview totals on arrival and when the agent changes state.
   const agentState = $derived(session?.agentState ?? "");
   const diffable = $derived(!!session && changesOffered(session));
@@ -150,6 +142,14 @@
   // written before it left, so asking now is what lands on its story and not on an empty column.
   const missing = $derived(!!sessionId && !session);
   const endedRecord = $derived(missing ? talk.ended(sessionId) : undefined);
+
+  // Being here is what seeing a finished turn means, so the roster's ● goes when it arrives.
+  const stateSince = $derived(session?.agentStateSince);
+  $effect(() => {
+    const sid = onScreen && (id || endedRecord?.id);
+    stateSince;
+    if (sid) untrack(() => nav.markSeen(sid));
+  });
   $effect(() => {
     if (missing) untrack(() => void talk.loadEnded());
   });

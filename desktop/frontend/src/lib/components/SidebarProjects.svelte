@@ -737,6 +737,13 @@
 {/snippet}
 
 <nav class="min-h-full min-w-0 px-3 pt-3" aria-label="Projects" oncontextmenu={openBackgroundMenu}>
+  {#if !nav.gitMode}
+    <div class="mb-3">
+      <NavRow label="Recents" active={nav.view === "cockpit" && nav.recents} onclick={() => nav.showRecents()}>
+        {#snippet icon()}<Icon name="history" size={14} />{/snippet}
+      </NavRow>
+    </div>
+  {/if}
   {#if favorites.length && !query.trim()}
     <section class="mb-3" aria-label="Favorites">
       <h2 class="label flex h-6 items-center px-2 text-[11px]! text-faint">Favorites</h2>

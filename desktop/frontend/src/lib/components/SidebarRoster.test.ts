@@ -12,6 +12,7 @@ const { default: SidebarRoster } = await import("./SidebarRoster.svelte");
 const { store } = await import("$lib/store.svelte");
 const { nav } = await import("$lib/nav.svelte");
 const { ssh } = await import("$lib/ssh.svelte");
+const { recentSessionGroups } = await import("$lib/roster");
 
 const row = (id: string, o: Record<string, unknown> = {}) => ({ id, project: "lola", title: id, agentState: "idle", firstSeen: "2026-01-01T00:00:00Z", ...o }) as never;
 const order = () => [...document.querySelectorAll("[data-roster-row]")].map((e) => e.getAttribute("data-roster-row"));
@@ -28,6 +29,40 @@ beforeEach(() => {
 });
 
 describe("SidebarRoster", () => {
+  it("groups visits by the rolling hour and local calendar days", () => {
+    const local = (day: number, hour: number, minute = 0) => new Date(2026, 2, day, hour, minute).getTime();
+    const visits = [
+      ["midnight", local(30, 0)], ["late-night", local(29, 23, 45)],
+      ["hour-boundary", local(29, 23, 30)], ["week-boundary", local(24, 0)],
+      ["previous-week", local(23, 23, 59)],
+    ] as const;
+    for (const [id, at] of visits) nav.markSeen(id, at);
+    const rows = visits.map(([id]) => ({ id }));
+    const groupsAt = (now: number) => recentSessionGroups(rows, now).map(g => [g.label, g.rows.map(r => r.id)]);
+    expect(groupsAt(local(30, 0, 30))).toEqual([
+      ["Last hour", ["midnight", "late-night"]], ["Yesterday", ["hour-boundary"]],
+      ["Last 7 days", ["week-boundary"]], ["Older", ["previous-week"]],
+    ]);
+    expect(groupsAt(local(30, 1))).toEqual([
+      ["Earlier today", ["midnight"]], ["Yesterday", ["late-night", "hour-boundary"]],
+      ["Last 7 days", ["week-boundary"]], ["Older", ["previous-week"]],
+    ]);
+  });
+
+  it("uses end time, latest activity or state change, then start time for unvisited sessions", () => {
+    const time = (hour: number) => new Date(2026, 2, 30, hour).toISOString();
+    const rows = [
+      { id: "started", firstSeen: time(7) },
+      { id: "finished-turn", agentStateSince: time(10), lastActivityAt: time(8) },
+      { id: "running", agentStateSince: time(8), lastActivityAt: time(9) },
+      { id: "ended", endedAt: time(11), lastActivityAt: time(8) },
+    ];
+    const groups = recentSessionGroups(rows, Date.parse(time(11)) + 30 * 60_000);
+    expect(groups.map(g => [g.label, g.rows.map(r => r.id)])).toEqual([
+      ["Last hour", ["ended"]], ["Earlier today", ["finished-turn", "running", "started"]],
+    ]);
+  });
+
   it("order ignores state and recency", async () => {
     store.sessions = [row("needs", { agentState: "waiting_input", firstSeen: "2026-01-03T00:00:00Z" }), row("first"), row("web", { project: "web" }), row("busy", { agentState: "working", firstSeen: "2026-01-02T00:00:00Z" })];
     render(SidebarRoster);

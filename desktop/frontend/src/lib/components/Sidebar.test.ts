@@ -19,6 +19,41 @@ describe("Sidebar workspace switch", () => {
     expect(screen.getByRole("button", { name: "Filter sessions" })).toBeInTheDocument();
   });
 
+  it("opens Recents across projects in the narrow Sessions panel and keeps the workspace open", async () => {
+    const now = Date.now();
+    store.sessions = [
+      { id: "older", project: "lola", lastActivityAt: new Date(now - 60_000).toISOString() },
+      { id: "newer", project: "web" },
+      { id: "unknown", project: "lola", lastActivityAt: "0001-01-01T00:00:00Z" },
+      { id: "just-started", project: "web", firstSeen: new Date(now - 8 * 86_400_000).toISOString() },
+      { id: "busy", project: "lola", lastActivityAt: new Date(now - 5_000).toISOString() },
+    ] as never;
+    const yesterday = new Date(now);
+    yesterday.setDate(yesterday.getDate() - 1);
+    nav.markSeen("older", yesterday.getTime());
+    nav.markSeen("newer", now - 10_000);
+    nav.goCockpit("lola");
+    nav.openSession("older");
+    nav.sidebarTab = "projects";
+    render(Sidebar, { width: 320 });
+    await fireEvent.click(screen.getByRole("button", { name: "Recents" }));
+    const rows = () => Array.from(document.querySelectorAll<HTMLElement>("[data-roster-row]"), el => el.dataset.rosterRow);
+    expect(screen.getByRole("heading", { name: "Recent sessions" })).toBeVisible();
+    expect(nav.sidebarTab).toBe("sessions");
+    expect(nav.focusedTerm).toBe("older");
+    expect(rows()).toEqual(["busy", "newer", "older", "just-started", "unknown"]);
+    expect(screen.getByRole("region", { name: "Last hour" }).querySelectorAll("[data-roster-row]")).toHaveLength(2);
+    expect(screen.getByRole("heading", { name: "Yesterday" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "Date unknown" }).querySelector("[data-roster-row]")).toHaveAttribute("data-roster-row", "unknown");
+    nav.markSeen("older", now - 10_000); // Same visit time: activity breaks the tie.
+    await vi.waitFor(() => expect(rows()).toEqual(["busy", "older", "newer", "just-started", "unknown"]));
+    expect(screen.queryByRole("heading", { name: "Yesterday" })).toBeNull();
+    nav.markSeen("just-started", now);
+    await vi.waitFor(() => expect(rows()[0]).toBe("just-started"));
+    await fireEvent.click(screen.getByRole("button", { name: "Show all sessions" }));
+    expect(screen.getByRole("heading", { name: "Sessions" })).toBeVisible();
+  });
+
   it("switches between Code and Git beside the logo and returns to the same scope", async () => {
     nav.goCockpit("lola");
     render(Sidebar);

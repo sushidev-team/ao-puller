@@ -76,11 +76,11 @@ class Nav {
     try { localStorage.setItem(LAST_GIT_PROJECT_KEY, name); } catch { /* keep the in-memory choice */ }
   }
   view = $state<View>("cockpit");
-  private gitReturn: { entryRepo: string; view: View; project: string; scoped: boolean; scope: string[]; selectedId: string; focusedTerm: string; sidebarBrowsing: boolean } | null = null;
+  private gitReturn: { entryRepo: string; view: View; project: string; scoped: boolean; scope: string[]; selectedId: string; focusedTerm: string; sidebarBrowsing: boolean; recents: boolean } | null = null;
   get inGit() { return this.view === "detail"; }
   private rememberGitReturn(entryRepo: string) {
     this.gitReturn = {
-      entryRepo, view: this.view, project: this.project, scoped: this.scoped, scope: this.scope,
+      entryRepo, recents: this.recents, view: this.view, project: this.project, scoped: this.scoped, scope: this.scope,
       selectedId: this.selectedId, focusedTerm: this.focusedTerm, sidebarBrowsing: this.sidebarBrowsing,
     };
   }
@@ -93,6 +93,7 @@ class Nav {
       this.goCockpit(this.project);
       return;
     }
+    this.recents = previous.recents;
     this.view = previous.view;
     this.project = previous.project;
     this.scoped = previous.scoped;
@@ -103,6 +104,8 @@ class Nav {
   }
   /** Project name backing detail/pickers and the cockpit's project scope. */
   project = $state<string>("");
+  /** Order sessions across projects by last visit, then last activity. */
+  recents = $state(false);
   /** Cockpit is scoped to `project` (vs global) when true. */
   scoped = $state(false);
   /** The projects the sessions are filtered to (any of them); empty with `scoped` false means all. */
@@ -216,6 +219,7 @@ class Nav {
    * Escape unwinds them one at a time (App.svelte's key handler).
    */
   goCockpit(scopeProject = "") {
+    this.recents = false;
     this.view = "cockpit";
     this.scoped = scopeProject !== "";
     this.project = scopeProject;
@@ -234,6 +238,7 @@ class Nav {
   goGit(name: string) {
     recentProjects.visit(name);
     if (!this.inGit) this.rememberGitReturn(name);
+    this.recents = false;
     this.rememberGitProject(name);
     this.project = name;
     // Project navigation is a workspace destination, not a session filter.
@@ -247,14 +252,21 @@ class Nav {
    * stays on screen; from any other view this returns to the cockpit.
    */
   scopeTo(name: string) {
+    this.recents = false;
     recentProjects.visit(name);
     if (this.view !== "cockpit") { this.goCockpit(name); return; }
     this.scoped = name !== "";
     this.project = name;
     this.scope = name ? [name] : [];
   }
+  showRecents() {
+    this.scopeTo("");
+    this.recents = true;
+    this.focusSessions();
+  }
   /** Add or drop one project from the filter, keeping the rest (⌘-click). */
   toggleScope(name: string) {
+    this.recents = false;
     if (this.view !== "cockpit") { this.goCockpit(name); return; }
     const next = this.scopeNames.includes(name) ? this.scopeNames.filter(n => n !== name) : [...this.scopeNames, name];
     this.scope = next;
