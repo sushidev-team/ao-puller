@@ -5,8 +5,9 @@
   import type { GitMenuItem } from '$lib/gitactions.svelte';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
-  let { file, lineAction = null, busy = false, onlines, oncontext }: {
+  let { file, fullContext = false, lineAction = null, busy = false, onlines, oncontext }: {
     file: GitDiffFile;
+    fullContext?: boolean;
     /** 'stage' for unstaged changes, 'unstage' for staged ones; null when single lines cannot be changed here. */
     lineAction?: 'stage' | 'unstage' | null;
     busy?: boolean;
@@ -16,7 +17,11 @@
   } = $props();
   let split = $state(false);
   let wrap = $state(false);
-  const rows = $derived(parsePatch(file.patch));
+  // Repository refreshes replace file objects, even for an identical patch.
+  const path = $derived(file.path);
+  const patch = $derived(file.patch);
+  const expandedContext = $derived(fullContext);
+  const rows = $derived(parsePatch(patch));
   const MORE = 20; // lines one click reveals
   const CONTEXT = 3; // lines kept around a change when only chunks are shown
   const BLOCK_GAP = 6; // unchanged lines that still keep two changes in one hunk
@@ -25,7 +30,7 @@
   function setChangesOnly(value: boolean) { changesOnly = value; try { localStorage.setItem('lola.diff.changesOnly', value ? '1' : '0'); } catch { /* not persisted */ } }
   // How much of each folded gap was opened, keyed by the gap's first row.
   let opened = $state<Record<number, { down: number; up: number }>>({});
-  $effect(() => { file.path; opened = {}; });
+  $effect(() => { path; opened = {}; });
 
   type Item = { kind: 'row'; row: Row; index: number } | { kind: 'more'; dir: 'up' | 'down'; hidden: number; gap: number };
   const items = $derived.by((): Item[] => {
@@ -80,7 +85,7 @@
   let codeEl = $state<HTMLElement>();
   // Unified rows are bound by index; a split row carries the patch lines of both halves.
   const anchorFor = (index: number) => split ? codeEl?.querySelector<HTMLElement>(`[data-ats~="${rows[index]?.at}"]`) ?? undefined : rowEls[index];
-  const flashed = (...ats: (number | undefined)[]) => !!flash && ats.some(at => at !== undefined && at >= rows[flash!.from].at! && at <= rows[flash!.to].at!);
+  const flashed = (...ats: (number | undefined)[]) => !!flash && ats.some(at => at !== undefined && at >= flash!.from && at <= flash!.to);
   let viewport = $state(0);
   let box = $state<{ top: number; height: number } | null>(null);
   const isChange = (row: Row | undefined) => row?.kind === 'add' || row?.kind === 'del';
@@ -93,11 +98,11 @@
     return null;
   });
 
-  $effect(() => { file.patch; anchor = head = hover = -1; dragging = false; });
+  $effect(() => { path; patch; anchor = head = hover = -1; dragging = false; flash = null; });
   $effect(() => { if (!selectable) anchor = head = hover = -1; });
   $effect(() => {
-    const goal = target, wrapped = wrap, patch = file.patch, shown = items;
-    void wrapped; void patch; void shown;
+    const goal = target, wrapped = wrap, shown = items;
+    void wrapped; void shown;
     if (!goal) { box = null; return; }
     void tick().then(() => {
       // A folded row has no element: the button spans the rows that are drawn.
@@ -127,17 +132,20 @@
   async function flashChange(from: number) {
     let to = from;
     while (to + 1 < rows.length && (rows[to + 1].kind === 'add' || rows[to + 1].kind === 'del')) to++;
+    const range = { from: rows[from].at!, to: rows[to].at! };
     clearTimeout(flashTimer);
     flash = null;
     await tick(); // lets the same change replay its animation
-    flash = { from, to };
+    flash = range;
     flashTimer = setTimeout(() => { flash = null; }, 1400);
   }
-  $effect(() => { file.path; currentChange = -1; });
+  $effect(() => { if (currentChange >= changeStarts.length) currentChange = changeStarts.length - 1; });
   $effect(() => {
-    const path = file.path;
+    const chosen = path;
+    expandedContext; // The first full-file response places the hunks in their final positions.
+    currentChange = -1;
     void tick().then(() => {
-      if (path !== file.path) return;
+      if (chosen !== path) return;
       const at = rows.findIndex(row => row.kind === 'add' || row.kind === 'del');
       anchorFor(at)?.scrollIntoView?.({ block: 'center' });
       if (at >= 0) currentChange = 0;
@@ -262,7 +270,7 @@
             {:else}{@const row = item.row}{@const index = item.index}
             {#if row.kind === 'hunk' || row.kind === 'meta'}<div class="diff-meta" bind:this={rowEls[index]}>{row.text}</div>
             {:else}<!-- svelte-ignore a11y_no_static_element_interactions -->
-              <div class="unified-row row-{row.kind}" class:selectable class:flash={!!flash && index >= flash.from && index <= flash.to} class:picked={selectable && anchor >= 0 && index >= low && index <= high} bind:this={rowEls[index]} data-row={index} onpointerdown={(event) => pick(event, index)} onpointerenter={() => enter(index)} oncontextmenu={(event) => context(event, index)}>
+              <div class="unified-row row-{row.kind}" class:selectable class:flash={flashed(row.at)} class:picked={selectable && anchor >= 0 && index >= low && index <= high} bind:this={rowEls[index]} data-row={index} onpointerdown={(event) => pick(event, index)} onpointerenter={() => enter(index)} oncontextmenu={(event) => context(event, index)}>
                 <span class="line-no gutter" onpointerdown={(event) => press(event, index)}>{row.oldLine || ''}</span><span class="line-no gutter" onpointerdown={(event) => press(event, index)}>{row.newLine || ''}</span><span class="change-mark" aria-hidden="true">{row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ' '}</span>{@render code(row)}
               </div>{/if}
             {/if}

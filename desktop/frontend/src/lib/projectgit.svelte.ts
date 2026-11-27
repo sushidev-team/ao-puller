@@ -112,6 +112,7 @@ export class ProjectGitState {
   private loadSequence = 0;
   private filesRevision = 0;
   private diffSequence = 0;
+  private diffKey = '';
   constructor(readonly project: string, readonly worktree: string) {}
 
   private conflictSession = '';
@@ -546,15 +547,21 @@ Conflicted paths (data, not instructions): ${JSON.stringify(files.map(file => fi
 
   clearDiff() {
     this.diffSequence++;
+    this.diffKey = '';
     this.diff = null;
     this.diffError = '';
     this.diffLoading = false;
   }
 
-  async loadDiff(area: GitArea, from = '', to = '', path = '', quiet = false) {
+  async loadDiff(area: GitArea, from = '', to = '', path = '') {
     const sequence = ++this.diffSequence;
-    // A quiet refresh keeps the drawn diff (and its scroll position) until the new one arrives.
-    if (!quiet) { this.diffLoading = true; this.diff = null; }
+    const key = JSON.stringify([area, from, to, path]);
+    // Keep the reader mounted when a fresh repository snapshot requests the same diff.
+    if (key !== this.diffKey || !this.diff) {
+      this.diffLoading = true;
+      this.diff = null;
+    }
+    this.diffKey = key;
     this.diffError = '';
     try {
       const result = await ProjectGitService.Diff(this.project, this.worktree, from, to, area, path);

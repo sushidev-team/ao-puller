@@ -45,6 +45,35 @@ async function refreshRepository() {
   await fireEvent.click(screen.getByRole('menuitem', {name:'Refresh repository'}));
 }
 
+it('keeps the staged diff at the selected change while repository polling updates the patch', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  api.Snapshot.mockResolvedValue(snapshot({ remotes: [{ name: 'origin', host: 'github.com', owner: 'team', repo: 'repo', avatarUrl: '' }] }));
+  const file = { path: 'src/app.ts', additions: 2, deletions: 0, patch: '@@ -1 +1,3 @@\n+first\n gap\n+second\n' };
+  api.Diff.mockResolvedValue({ files: [file] });
+  render(ProjectGit, { project });
+  await vi.advanceTimersByTimeAsync(0);
+  await fireEvent.click(screen.getByRole('button', { name: 'Inspect staged src/app.ts' }));
+  const code = screen.getByRole('region', { name: 'Code changes' });
+  await fireEvent.click(screen.getByRole('button', { name: 'Next change' }));
+  code.scrollTop = 240;
+  const firstChange = within(code).getByText('first').closest('.unified-row') as HTMLElement;
+  firstChange.scrollIntoView = vi.fn();
+
+  let finish!: (value: { files: typeof file[] }) => void;
+  api.Diff.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(api.Fetch).toHaveBeenCalledTimes(2);
+  expect(code).toBeInTheDocument();
+  finish({ files: [{ ...file, patch: file.patch.replace('+second', '+updated') }] });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(within(code).getByText('updated')).toBeVisible();
+  expect(screen.getByText('2 / 2')).toBeVisible();
+  expect(code.scrollTop).toBe(240);
+  expect(firstChange.scrollIntoView).not.toHaveBeenCalled();
+});
+
 it('shows a queued pull until the repository lock is available', async () => {
   let finish!: (result: {path:string}) => void;
   api.BranchAction.mockImplementation(() => new Promise(resolve => { finish = resolve; }));

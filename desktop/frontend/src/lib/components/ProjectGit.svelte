@@ -383,8 +383,13 @@
   let fullFile = $state<GitDiffFile | null>(null);
   $effect(() => {
     const chosen = file, chosenArea = area, state = view, selection = selected;
-    fullFile = null;
-    if (!chosen || !['commit', 'working'].includes(chosenArea) || chosen.binary || chosen.tooLarge || chosen.status === 'renamed') return; // a path-limited diff cannot see the rename
+    if (!diffOpen || !chosen || !['commit', 'working'].includes(chosenArea) || chosen.binary || chosen.tooLarge || chosen.status === 'renamed') {
+      fullFile = null;
+      return; // a path-limited diff cannot see the rename
+    }
+    // Keep the full context on screen while refreshing this file. Falling back
+    // to the short patch here would shrink the scroll area between replies.
+    if (untrack(() => fullFile?.path) !== chosen.path) fullFile = null;
     let live = true;
     untrack(() => { void state.loadFile(chosenArea as GitArea, chosenArea === 'working' || selection.length === 2 ? selection[0] : '', chosenArea === 'working' ? '' : selection.at(-1) ?? '', chosen.path).then(result => { if (live) fullFile = result; }); });
     return () => { live = false; };
@@ -511,7 +516,7 @@
     // A refused patch (the file moved on) is redrawn too, so the next click is on what is really there.
     // Another file or view may have been picked meanwhile; it owns the diff now.
     if (state !== view || shown !== diffKey()) return;
-    await state.loadDiff(chosenArea, '', '', chosen.path, true);
+    await state.loadDiff(chosenArea, '', '', chosen.path);
     if (shown !== diffKey() || state !== view) return;
     if (ok && !state.diff?.files.length) working();
   }
@@ -925,7 +930,7 @@
             {/key}
           {:else if view.diffLoading}<div class="git-empty"><Icon name="loader-circle" class="animate-spin" size={18} /><p>Loading changes…</p></div>
           {:else if view.diffError}<div class="git-empty" role="alert"><Icon name="circle-alert" size={20} /><p>{view.diffError}</p><Button onclick={() => void view.loadDiff(area as GitArea, area === 'working' || selected.length === 2 ? selected[0] : '', area === 'working' ? '' : selected.at(-1) ?? '', path)}>Retry diff</Button></div>
-          {:else if shownFile}<ProjectGitDiff file={shownFile} lineAction={lineAction} busy={!!view.busy} onlines={(lines) => void changeLines(lines)} oncontext={(title, items, event) => gitActions.openItems(title, items, event)} />
+          {:else if shownFile}<ProjectGitDiff file={shownFile} fullContext={shownFile === fullFile} lineAction={lineAction} busy={!!view.busy} onlines={(lines) => void changeLines(lines)} oncontext={(title, items, event) => gitActions.openItems(title, items, event)} />
           {:else}<div class="git-empty"><Icon name="check" size={20} /><p>No file changes in this comparison</p></div>{/if}
           {#if view.diff?.truncated}<p class="truncated-note">This diff exceeds the preview limit. Some changes are not shown.</p>{/if}
         </section>

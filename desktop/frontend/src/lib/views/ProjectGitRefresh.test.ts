@@ -70,6 +70,31 @@ describe('Project Git background updates', () => {
     expect(screen.getByRole('button',{name:/Selected commit,/})).toHaveAttribute('aria-pressed','false');
     expect(api.Snapshot).toHaveBeenLastCalledWith(name + '-next', '', '', 200);
   });
+  it('keeps the full file on screen while its context is being refreshed', async () => {
+    const path = 'src/file.ts';
+    const file = { path, status: 'modified', additions: 2, deletions: 0, patch: '@@ -8 +8,3 @@\n+first\n gap\n+second\n' };
+    const full = { ...file, patch: file.patch.replace('@@ -8 +8,3 @@', '@@ -7,2 +7,4 @@\n context') };
+    api.Diff.mockImplementation(async (...args) => ({ files: [args[5] ? full : file] }));
+    render(ProjectDetail);
+    await fireEvent.click(await screen.findByRole('button', { name: /Selected commit,/ }));
+    await fireEvent.click(await screen.findByRole('button', { name: /src\/file\.ts/ }));
+    await screen.findByText('context');
+    await fireEvent.click(screen.getByRole('button', { name: 'Next change' }));
+    const code = screen.getByRole('region', { name: 'Code changes' });
+    code.scrollTop = 180;
+
+    let finish!: (value: { files: typeof file[] }) => void;
+    api.Diff.mockResolvedValueOnce({ files: [{ ...file }] })
+      .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    await projectGitState(name).load('', 200, true);
+    await waitFor(() => expect(api.Diff).toHaveBeenLastCalledWith(name, '', '', sha, 'commit', path));
+    expect(code).toHaveTextContent('context');
+    expect(code).toBeInTheDocument();
+    finish({ files: [{ ...full, patch: full.patch.replace(' context', ' refreshed') }] });
+    expect(await screen.findByText('refreshed')).toBeVisible();
+    expect(code.scrollTop).toBe(180);
+    expect(screen.getByText('2 / 2')).toBeVisible();
+  });
   it('keeps selection through repository facts and author identity refreshes', async () => {
     render(ProjectDetail);
     const row = await screen.findByRole('button',{name:/Selected commit,/}); await fireEvent.click(row);

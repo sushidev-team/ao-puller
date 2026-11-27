@@ -56,6 +56,15 @@
         ],
         "createdAt": "2026-11-24T19:44:11.291Z",
         "reason": "The existing DOM inspector fixture tests the serialization of an HTML void element and its expected tree row."
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "desktop/frontend/src/lib/components/ProjectGitDiff.svelte"
+        ],
+        "createdAt": "2026-11-27T08:49:20.114Z",
+        "reason": "Codex review: the .picked gutter marks the exact range of diff lines selected for staging or unstaging."
       }
     ]
   }
