@@ -1125,6 +1125,8 @@ details:not([open]) > summary .cv-when-open, details[open] > summary .cv-when-cl
   pointer-events: auto;
 }
 
+.cv-tooltip-compact { padding: 2px 6px; line-height: 16px; border-radius: 4px; }
+
 [data-composer="ask"] textarea::placeholder { color: var(--color-placeholder); }
 
 .cv-stream[data-rail]::before { bottom: var(--cv-rail-end, 24px); }

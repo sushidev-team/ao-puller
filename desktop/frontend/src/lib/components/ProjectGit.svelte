@@ -16,6 +16,7 @@
   import ProjectGitNewBranch from './ProjectGitNewBranch.svelte';
   import { GitActions, type GitDestination } from '$lib/gitactions.svelte';
   import { gitCommitTooltip } from '$lib/gittooltip';
+  import { tooltip } from '$lib/tooltip';
   import { confirm } from '$lib/confirm.svelte';
   import { nav } from '$lib/nav.svelte';
   import { store } from '$lib/store.svelte';
@@ -291,6 +292,7 @@
   let collapsedFolders = $state<Set<string>>(new Set());
   let sectionFilters = $state(emptySectionFilters());
   let hoveredLane = $state<number | null>(null);
+  let expandedRefs = $state('');
   let focusedLane = $state<number | null>(null);
   const tracedLane = $derived(hoveredLane ?? focusedLane);
   const git = $derived(projectGitState(project, worktree));
@@ -871,13 +873,15 @@
                       {#if !search}{#each wip as change}<path class="worktree-edge" d={graphPath({from:change.lane,to:row.lane,start:'top',end:'node',color:0},rowHeight)} stroke="var(--color-orange)" stroke-width="1.7" fill="none" stroke-linecap="round" />{/each}{/if}
                       <circle cx={nodeX} cy={rowHeight / 2} r={commit.parents?.length > 1 ? 5 : 10.5} fill={commit.parents?.length > 1 || selected.includes(commit.sha) ? graphColor(row.color) : 'var(--color-panel)'} stroke={graphColor(row.color)} stroke-width="2" />
                     </svg>
-                    {#if commit.parents?.length <= 1}<span class="graph-avatar" style:left={`${nodeX - 9}px`}><GitAvatar src={author?.avatarUrl} name={commit.author} size={18} loading={!!git.identityLoading[commit.sha]} /></span>{/if}
+                    {#if commit.parents?.length <= 1}<span class="graph-avatar" style:left={`${nodeX - 9}px`} use:tooltip={commit.author} data-tooltip-compact data-tooltip-placement="right"><GitAvatar src={author?.avatarUrl} name={commit.author} size={18} loading={!!git.identityLoading[commit.sha]} /></span>{/if}
                   </span>
                   {/if}
                   <span class="commit-copy"><span class="commit-subject">{commit.subject}</span></span>
                   {#if !columnPrefs.hidden.includes('author')}<span class="commit-author">{commit.author}</span>{/if}{#if !columnPrefs.hidden.includes('sha')}<span class="commit-sha">{commit.sha.slice(0, 7)}</span>{/if}{#if !columnPrefs.hidden.includes('age')}<span class="commit-time">{agoPhrase(commit.date)}</span>{/if}
                 </Button>
-                {#if !columnPrefs.hidden.includes('refs')}<span class="commit-refs">
+                {#if !columnPrefs.hidden.includes('refs')}<span class="commit-refs" class:refs-open={expandedRefs === commit.sha}
+                  onpointerover={event => { if (event.pointerType !== 'touch' && event.target instanceof Element && event.target.closest('.ref-name')) expandedRefs = commit.sha; }}
+                  onpointerleave={() => expandedRefs = ''}>
                   {#if primary}{@render refBadge(primary, pairedRemote, true)}{:else if tags.length}<span class="ref-label"><Icon name="tag" size={13}/><span class="ref-name">{tags[0]}</span></span>{/if}
                   {#if moreRefs}<span class="extra-refs">+{moreRefs}</span>{/if}
                   {#if moreRefs}<span class="expanded-refs">
@@ -1165,8 +1169,6 @@
   .compact :global(.pr-link.draft) { color:var(--color-ink-2); }
   .compact :global(.pr-link:is(:hover,:focus-visible)) { text-decoration:underline; }
   .compact :global(.additional-pr) { display:none; }
-  .commit-refs:is(:hover,:focus-within) :global(.additional-pr) { display:inline-flex; }
-  .commit-refs:is(:hover,:focus-within) .pr-count { display:none; }
   .rail-entry.has-pr { display:flex; align-items:center; }
   .rail-entry.has-pr :global(.branch-leaf) { flex:1; min-width:0; }
   .rail-entry :global(.rail-pr) { flex-shrink:0; color:var(--color-good); gap:3px; padding:2px 5px; margin-right:5px; font-size:11px; font-variant-numeric:tabular-nums; }
@@ -1175,12 +1177,16 @@
   .selected-refs :global(.selected-pr) { height:23px; padding:0 6px; gap:4px; border:1px solid var(--color-edge); border-radius:4px; color:var(--color-good); font-size:12px; font-variant-numeric:tabular-nums; }
   .selected-refs :global(.selected-pr.draft) { color:var(--color-ink-2); }
   .pr-unavailable { color:var(--color-warn); }
-  .history-entry > .commit-refs:is(:hover,:focus-within),.history-entry:has(> :global(.commit-row:focus-visible)) > .commit-refs { z-index:5; width:max-content; min-width:var(--ref-width); }
-  .commit-refs:hover .ref-label,:global(.commit-row:focus-visible) .ref-label { flex-shrink:0; min-width:max-content; }
+  .history-entry > .commit-refs.refs-open:hover,
+  .history-entry:has(:global(:focus-visible)) > .commit-refs {
+    z-index:5; width:max-content; min-width:var(--ref-width);
+    & .ref-label { flex-shrink:0; min-width:max-content; }
+    & .expanded-refs { display:flex; }
+    & :global(.additional-pr) { display:inline-flex; }
+    & .extra-refs, & .pr-count { display:none; }
+  }
   .ref-label.active { background:color-mix(in srgb,var(--lane-color) 12%,var(--color-canvas)); }
   .expanded-refs { display:none; position:absolute; left:0; top:calc(50% + 10px); padding-top:3px; width:max-content; flex-direction:column; align-items:flex-start; gap:3px; }
-  .commit-refs:hover .expanded-refs,:global(.commit-row:focus-visible) .expanded-refs { display:flex; }
-  .commit-refs:hover .extra-refs,:global(.commit-row:focus-visible) .extra-refs { display:none; }
   .ref-label:hover { z-index:5; background:var(--color-panel); }
   @media (prefers-reduced-motion:reduce) { .ref-label { transition:none; } }
   .ref-label > :global(svg) { color:inherit; flex-shrink:0; }

@@ -41,6 +41,7 @@ export function tooltip(node: HTMLElement, content: TooltipContent) {
     dismissActive = hide;
     tip = document.createElement('div');
     tip.className = 'cv-tooltip';
+    if (node.hasAttribute('data-tooltip-compact')) tip.classList.add('cv-tooltip-compact');
     tip.id = `cv-tooltip-${++sequence}`;
     tip.setAttribute('role', 'tooltip');
     tip.tabIndex = 0;
@@ -120,8 +121,13 @@ export function tooltip(node: HTMLElement, content: TooltipContent) {
     const anchor = node.getBoundingClientRect();
     const rect = tip.getBoundingClientRect();
     const cursor = typeof content !== 'string' && content.anchor === 'pointer' ? pointer : undefined;
-    const left = cursor ? cursor.x + 12 : anchor.left + 12;
-    const top = cursor ? (cursor.y + 18 + rect.height <= window.innerHeight - 8 ? cursor.y + 18 : cursor.y - rect.height - 12) : anchor.top >= rect.height + 8 ? anchor.top - rect.height - 6 : anchor.bottom + 6;
+    let left = cursor ? cursor.x + 12 : anchor.left + 12;
+    let top = cursor ? (cursor.y + 18 + rect.height <= window.innerHeight - 8 ? cursor.y + 18 : cursor.y - rect.height - 12) : anchor.top >= rect.height + 8 ? anchor.top - rect.height - 6 : anchor.bottom + 6;
+    if (node.dataset.tooltipPlacement === 'right') {
+      left = anchor.right + 6;
+      if (left + rect.width > window.innerWidth - 8) left = anchor.left - rect.width - 6;
+      top = anchor.top + (anchor.height - rect.height) / 2;
+    }
     tip.style.left = `${Math.max(8, Math.min(left, window.innerWidth - rect.width - 8))}px`;
     tip.style.top = `${Math.max(8, Math.min(top, window.innerHeight - rect.height - 8))}px`;
   }

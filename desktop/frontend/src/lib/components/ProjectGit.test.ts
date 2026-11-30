@@ -703,6 +703,20 @@ describe('Project Git workspace', () => {
     expect(inspector.getByRole('heading', { name: 'Initial project' })).toBeInTheDocument();
     expect(inspector.queryByText('In branch history')).not.toBeInTheDocument();
   });
+  it('shows the author after hovering over a graph avatar', async () => {
+    await open();
+    const row = screen.getByRole('button', { name: /Add project workspace,/ });
+    const avatar = row.querySelector('.graph-avatar')!;
+    vi.spyOn(avatar, 'getBoundingClientRect').mockReturnValue(new DOMRect(200, 80, 18, 18));
+    await fireEvent.mouseEnter(avatar);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    const tip = await screen.findByRole('tooltip');
+    expect(tip).toHaveTextContent(/^Martin$/);
+    expect(tip).toHaveClass('cv-tooltip-compact');
+    expect(tip.style.left).toBe('224px');
+    await fireEvent.mouseLeave(avatar);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+  });
   it('does not pair a similarly suffixed remote branch with the local tip', async () => {
     const base = snapshot();
     base.refs.push({ name: 'origin/feature/main', fullName: 'refs/remotes/origin/feature/main', sha: newSHA, remote: true, current: false });
@@ -1137,6 +1151,15 @@ it('combines local/upstream tips and exposes draft PRs in the rail and inspector
   expect(entry.querySelector('.paired-remote')).toBeNull();
   expect(entry.querySelector('.ref-pr')).toHaveClass('draft');
   const graphPR = within(entry).getByRole('button',{name:'Open pull request #42'});
+  const refs = entry.querySelector('.commit-refs')!;
+  await fireEvent.pointerOver(graphPR);
+  expect(refs).not.toHaveClass('refs-open');
+  await fireEvent.pointerOver(refs.querySelector('.ref-name')!);
+  expect(refs).toHaveClass('refs-open');
+  await fireEvent.pointerOver(graphPR);
+  expect(refs).toHaveClass('refs-open');
+  await fireEvent.pointerLeave(refs);
+  expect(refs).not.toHaveClass('refs-open');
   await fireEvent.pointerDown(graphPR);
   await fireEvent.click(graphPR);
   await fireEvent.dblClick(graphPR);

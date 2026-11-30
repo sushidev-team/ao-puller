@@ -18,8 +18,13 @@
   // One sentence per row; the irreversible one is set apart so it is the last thing read.
   const notes = $derived((req?.detail ? req.detail.split(/(?<=[.!?])\s+/) : []).map(text => text.trim()).filter(Boolean));
   const irreversible = (text: string) => /cannot be undone|permanent/i.test(text);
-  const dir = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : "");
-  const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+  function pathParts(path: string) {
+    const slash = path.lastIndexOf("/");
+    const directory = path.slice(0, slash + 1);
+    const name = Array.from(path.slice(slash + 1));
+    const split = Math.ceil(name.length / 2);
+    return { directory, start: name.slice(0, split).join(""), end: name.slice(split).join("") };
+  }
   // `data-confirm*` are styling hooks for the phone shell, which restyles this as an action sheet
   // (mobile/src/app.css); the desktop's markup and classes are unchanged.
 </script>
@@ -32,7 +37,18 @@
           {#if group.text}<p class="copy confirmation-lead">{group.text}</p>{/if}
           <ul class="confirmation-files" aria-label={group.text ?? "Affected files"}>
             {#each group.files as path (path)}
-              <li class="confirmation-file" title={path}><Icon name="file-text" size={13} /><span class="confirmation-path"><span class="confirmation-dir">{dir(path)}</span><strong>{leaf(path)}</strong></span>{#if group.tag}<span class="confirmation-tag">{group.tag}</span>{/if}{#if group.stats?.[path]}{@const stat = group.stats[path]}<span class="confirmation-stat" title={`${stat.add} added, ${stat.del} removed lines`}><span class="add">+{stat.add}</span><span class="del">−{stat.del}</span></span>{/if}</li>
+              {@const parts = pathParts(path)}
+              <li class="confirmation-file" title={path}>
+                <Icon name="file-text" size={13} />
+                <span class="confirmation-path">
+                  {#if parts.directory}<span class="path-directory">{parts.directory}</span>{/if}<strong class="path-name"><span class="name-start">{parts.start}</span><span class="name-end"><span>{parts.end}</span></span></strong>
+                </span>
+                {#if group.tag}<span class="confirmation-tag">{group.tag}</span>{/if}
+                {#if group.stats?.[path]}
+                  {@const stat = group.stats[path]}
+                  <span class="confirmation-stat" title={`${stat.add} added, ${stat.del} removed lines`}><span class="add">+{stat.add}</span><span class="del">−{stat.del}</span></span>
+                {/if}
+              </li>
             {/each}
           </ul>
         </section>
@@ -75,7 +91,7 @@
 <style>
   .confirmation-actions { justify-content:flex-end; gap:8px; }
   .confirmation-copy { min-width:0; overflow-wrap:anywhere; display:grid; gap:14px; }
-  .confirmation-section { display:grid; gap:6px; }
+  .confirmation-section { display:grid; min-width:0; gap:6px; }
   .confirmation-section + .confirmation-section { margin-top:-12px; }
   .confirmation-stat { flex:none; margin-left:auto; display:inline-flex; gap:6px; font-family:var(--font-mono); font-size:12px; font-variant-numeric:tabular-nums; }
   .confirmation-stat .add { color:var(--color-good); }
@@ -85,9 +101,13 @@
   .confirmation-subject { padding:9px 12px; border:1px solid var(--color-edge); border-radius:8px; background:color-mix(in srgb,var(--color-ink) 5%,var(--color-canvas)); font-family:var(--font-mono); font-size:13px; line-height:1.5; color:var(--color-ink); white-space:pre-wrap; }
   .confirmation-files { display:grid; gap:2px; margin:0; padding:0; list-style:none; max-height:176px; overflow:auto; }
   .confirmation-file { display:flex; align-items:center; gap:8px; padding:2px 0; min-width:0; color:var(--color-faint); }
-  .confirmation-path { min-width:0; font-family:var(--font-mono); font-size:12px; line-height:1.45; overflow-wrap:anywhere; }
-  .confirmation-dir { color:var(--color-faint); }
-  .confirmation-path strong { font-weight:600; color:var(--color-ink); }
+  .confirmation-file :global(svg) { flex:none; }
+  .confirmation-path { display:flex; min-width:0; white-space:nowrap; font-family:var(--font-mono); font-size:12px; line-height:1.45; }
+  .path-directory, .name-start { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .path-name { display:flex; flex:none; max-width:100%; font-weight:600; color:var(--color-ink); }
+  .path-directory + .path-name { max-width:calc(100% - 4ch); }
+  .name-end { display:flex; justify-content:flex-end; min-width:0; overflow:hidden; }
+  .name-end > span { flex:none; }
   .confirmation-body { font-size:14px; line-height:1.5; color:var(--color-ink); }
   .confirmation-notes { display:grid; gap:2px; margin:0; padding:0; list-style:none; }
   .confirmation-note { display:flex; align-items:center; gap:8px; font-size:13px; line-height:1.5; color:var(--color-ink-2); }
