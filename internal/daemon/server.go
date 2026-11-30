@@ -319,6 +319,16 @@ func (d *Daemon) handle(ctx context.Context, req protocol.Request) protocol.Resp
 	case protocol.CmdAgentFeed, protocol.CmdAgentFeedOutput, protocol.CmdTalkState, protocol.CmdAgentSay, protocol.CmdAgentStop,
 		protocol.CmdAgentChoose, protocol.CmdAgentSetting, protocol.CmdAgentQueueRelease, protocol.CmdEndedSessions:
 		return d.handleTalk(ctx, req)
+	case "worktreeCleanup":
+		if req.Text == "scan" {
+			d.requestWorktreeScan()
+		}
+		return dataResponse(d.worktreeCleanupData())
+	case "removeCleanupWorktree":
+		if err := d.removeCleanupWorktree(ctx, req.Text, req.Force); err != nil {
+			return protocol.Response{Error: err.Error()}
+		}
+		return dataResponse(nil)
 	case "removeEndedWorktree":
 		data, err := d.handleRemoveEndedWorktree(ctx, req.Session, req.Text, req.Force)
 		if err != nil {

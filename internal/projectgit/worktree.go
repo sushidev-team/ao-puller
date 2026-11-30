@@ -207,3 +207,36 @@ func (c Client) CreateWorktree(ctx context.Context, dir, source, sha, path, newB
 	_, err = c.git(ctx, dir, "", args...)
 	return err
 }
+
+// HeadInDefault checks the locally available default branch tips. No fetch is
+// needed for an inventory; an unavailable ref supplies no evidence of a merge.
+func (c Client) HeadInDefault(ctx context.Context, repo, head, branch string) bool {
+	if !shaPattern.MatchString(head) || branch == "" {
+		return false
+	}
+	for _, ref := range []string{"refs/remotes/origin/" + branch, "refs/heads/" + branch} {
+		if _, err := c.git(ctx, repo, "", "merge-base", "--is-ancestor", head, ref); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// DiscardRegisteredCheckout is used only after explicit confirmation and a
+// fresh ownership check. Unknown managed metadata must never be used to run a
+// host git status inside the checkout. A single --force still refuses locks.
+func (c Client) DiscardRegisteredCheckout(ctx context.Context, repo, path string) error {
+	_, err := c.git(ctx, repo, "", "worktree", "remove", "--force", "--", path)
+	return err
+}
+
+func (c Client) RequireAbsentBranch(ctx context.Context, repo, branch string) error {
+	ref, err := c.text(ctx, repo, "for-each-ref", "--format=%(refname)", "--", "refs/heads/"+branch)
+	if err != nil {
+		return err
+	}
+	if ref != "" {
+		return errors.New("local branch still exists after its checkout disappeared")
+	}
+	return nil
+}

@@ -439,7 +439,8 @@ type Session struct {
 	// binary — is re-attempted every 30s forever, logging the same line and
 	// telling nobody. The counter is what lets the retry back off and become
 	// visible instead. Reset on a successful cleanup.
-	CleanupFailures int `json:"cleanup_failures,omitempty"`
+	CleanupFailures int       `json:"cleanup_failures,omitempty"`
+	CleanupRetryAt  time.Time `json:"cleanup_retry_at,omitzero"`
 
 	// AtPrompt is the send-keys SAFETY GATE: true only when the agent is idle
 	// at its input prompt (set by the Claude Code Stop hook), cleared the

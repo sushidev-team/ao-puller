@@ -239,8 +239,8 @@ func (d *Daemon) reactClosed(ctx context.Context, s session.Session, notifier no
 }
 
 // maxCleanupAttempts bounds how many CONSECUTIVE times the merged cleanup is
-// re-attempted for one session before the engine stops trying and hands the
-// worktree to a human. Eight attempts on the schedule below span ~17 minutes
+// re-attempted for one session before the engine switches to a daily retry
+// and alerts the operator. Eight attempts on the schedule below span ~17 minutes
 // from the merge — long enough to ride out the transient causes (a tmux server
 // restarting, a git index lock, a file briefly held open by a build) and short
 // enough that a permanent one (a worktree git refuses to delete, a missing
@@ -251,7 +251,7 @@ const maxCleanupAttempts = 8
 // cleanupBackoffCap is the ceiling on the per-attempt wait. The schedule
 // doubles from the observer's own cadence — 30s, 1m, 2m, 4m — and then holds
 // here, because a retry that is not going to work does not get more likely by
-// waiting an hour, and the attempt budget is what actually ends the loop.
+// waiting an hour, and the attempt budget already bounds the fast retries.
 const cleanupBackoffCap = 5 * time.Minute
 
 // cleanupBackoff is the wait owed AFTER the nth consecutive cleanup failure,
@@ -314,7 +314,7 @@ func cleanupBackoffTotal(failures int) time.Duration {
 //
 // Two deliberate consequences. A record with NO anchor (a legacy snapshot, a
 // hand-built session) fails OPEN — it retries on the next cycle, exactly as
-// the unbounded loop used to, and is still stopped by maxCleanupAttempts. And
+// the unbounded loop used to, until maxCleanupAttempts switches to daily retries. And
 // a session that had already been merged for a long while when its first
 // attempt ran (merged.auto switched on after the fact) has its whole schedule
 // already in the past, so it spends the attempt budget over consecutive
@@ -344,16 +344,8 @@ func cleanupRetryDue(s session.Session, now time.Time) bool {
 // would let dirty merges pile up permanently. A non-dirty removal error keeps
 // the entry (un-dropped) so the next cycle retries the cleanup.
 //
-// That retry is BOUNDED and BACKED OFF. It used to be neither, and the failure
-// mode was silent: a `git worktree remove` that exits 255 for a reason nothing
-// here can fix is re-attempted on every 30s observer cycle for as long as the
-// daemon runs, writing one identical log line per attempt and telling nobody.
-// So each failure is counted on the record (Session.CleanupFailures), the next
-// attempt waits cleanupBackoff, and at maxCleanupAttempts the engine STOPS and
-// converts the loop into one Action notification naming the session and the
-// last error — see noteCleanupFailure. Nothing about the refusals changes:
-// force is still never passed, so a dirty worktree is still kept rather than
-// destroyed, and the branch rule stays runtime.Kill's.
+// After the initial backoff budget, retry once per day. The persisted deadline
+// survives daemon restarts and a second failure does not notify again.
 func (d *Daemon) reactMerged(ctx context.Context, s session.Session, notifier notify.Notifier) {
 	lock := d.ckptLock(s.ID)
 	lock.Lock()
@@ -361,14 +353,8 @@ func (d *Daemon) reactMerged(ctx context.Context, s session.Session, notifier no
 	if d.hasAgentTabs(s.ID) {
 		return // The next observation retries after the shared checkout is released.
 	}
-	if s.CleanupFailures >= maxCleanupAttempts {
-		// Given up already (noteCleanupFailure notified when the budget ran
-		// out). Attempt nothing — but keep the record ALIVE, or the very
-		// problem we just reported would erase its own evidence: the pane is
-		// gone by now (Kill stops tmux before it touches git), so the observer
-		// stops re-writing this record, its LastSeen freezes, and
-		// sessionRetention silently drops the one thing pointing at the
-		// worktree that still needs a hand.
+	if s.CleanupFailures >= maxCleanupAttempts && (s.Stack || time.Now().Before(s.CleanupRetryAt)) {
+		// Keep the record through ordinary session retention until its daily retry.
 		d.keepCleanupVisible(s)
 		return
 	}
@@ -396,6 +382,12 @@ func (d *Daemon) reactMerged(ctx context.Context, s session.Session, notifier no
 		dir = filepath.Join(home, "worktrees", p.Name, s.ID)
 	}
 
+	if s.CleanupFailures >= maxCleanupAttempts {
+		if err := d.verifyDailyCleanup(cctx, s, p, dir); err != nil {
+			d.noteCleanupFailure(ctx, s, dir, err, notifier)
+			return
+		}
+	}
 	d.sshCloseSession(cctx, s.ID)
 	err := nat.Kill(cctx, s, removeWorktree, false) // never force: dirty is kept
 	if errors.Is(err, worktree.ErrDirty) {
@@ -422,7 +414,7 @@ func (d *Daemon) reactMerged(ctx context.Context, s session.Session, notifier no
 	if err != nil {
 		// Left un-stamped on purpose: a later observer cycle retries the
 		// cleanup of this still-merged session — counted and spaced by
-		// noteCleanupFailure, which also decides when to stop.
+		// noteCleanupFailure, which also schedules the daily retries.
 		d.noteCleanupFailure(ctx, s, dir, err, notifier)
 		return
 	}
@@ -456,24 +448,16 @@ func (d *Daemon) reactMerged(ctx context.Context, s session.Session, notifier no
 	d.logf("", "react: %s merged; %s, tabs closed, slot freed", s.ID, removed)
 }
 
-// noteCleanupFailure records one failed merged-cleanup attempt and decides what
-// the operator hears about it. Inside the budget it is a log line naming the
-// attempt and the wait before the next one; on the attempt that EXHAUSTS the
-// budget it is one Action notification — the loop stops there and the worktree
-// becomes a human's job.
-//
-// The count is incremented inside Store.Update so two writers cannot both read
-// the same value, and the give-up notification fires on the exact transition
-// (failures == maxCleanupAttempts) rather than on ">= max", which is what makes
-// it one-shot: every later cycle short-circuits in reactMerged before reaching
-// here. A record that has vanished under us (a concurrent kill dropped it)
-// leaves failures at 0 and is simply dropped — there is nothing left to retry
-// or report.
+// noteCleanupFailure persists the retry schedule and notifies once when
+// repeated failures move the checkout onto the daily schedule.
 func (d *Daemon) noteCleanupFailure(ctx context.Context, s session.Session, dir string, cause error, notifier notify.Notifier) {
 	failures := 0
 	d.sessions.Update(s.ID, func(cur *session.Session) bool {
 		cur.CleanupFailures++
 		failures = cur.CleanupFailures
+		if failures >= maxCleanupAttempts {
+			cur.CleanupRetryAt = time.Now().Add(24 * time.Hour)
+		}
 		return true
 	})
 	if failures == 0 {
@@ -491,32 +475,30 @@ func (d *Daemon) noteCleanupFailure(ctx context.Context, s session.Session, dir 
 		return
 	}
 
+	if s.Stack && failures == maxCleanupAttempts {
+		notifier.Notify(ctx, notify.Note{Title: "Merged stack cleanup needs attention", Body: fmt.Sprintf("%s: %s", issueLabel(s), clipCause(cause)), Priority: notify.Action, URL: prURL(s)})
+		return
+	}
 	where := dir
 	if where == "" {
 		where = "its worktree" // project gone from config: no path to name
 	}
-	d.logf("", "react: merged cleanup of %s failed %d times — giving up; %s needs a hand (last error: %v)",
-		s.ID, failures, where, cause)
+	d.logf("", "react: merged cleanup of %s failed %d times; retrying tomorrow: %v", s.ID, failures, cause)
+	if failures > maxCleanupAttempts {
+		return
+	}
 	notifier.Notify(ctx, notify.Note{
-		Title: "Merged cleanup gave up — needs a hand",
-		Body: fmt.Sprintf("%s merged, but its cleanup failed %d times and lola has stopped retrying. Clear %s by hand, then kill the session. Last error: %s",
-			issueLabel(s), failures, where, clipCause(cause)),
+		Title: "Merged cleanup needs attention",
+		Body: fmt.Sprintf("%s merged, but cleanup of %s failed. Lola will retry daily. Last error: %s",
+			issueLabel(s), where, clipCause(cause)),
 		Priority: notify.Action,
 		URL:      prURL(s),
 	})
 }
 
-// keepCleanupVisible re-stamps a given-up session's LastSeen so the store's
+// keepCleanupVisible re-stamps a waiting session's LastSeen so the store's
 // retention prune cannot age it out while its worktree is still stranded. The
-// closure changes no field: the mutation IS the LastSeen stamp Store.Update
-// applies on a true return (and it fires no transition event, since Status is
-// untouched). It returns true only while the give-up state actually holds, so
-// this can never keep an unrelated record alive.
-//
-// Only the in-memory stamp matters: the observer runs its prune at the END of a
-// cycle, after react, so a record loaded from disk with a long-stale LastSeen is
-// rescued before the prune of that same cycle ever sees it. The record then
-// leaves the store the way it should — when a human kills the session.
+// mutation is the LastSeen stamp Store.Update applies on a true return.
 func (d *Daemon) keepCleanupVisible(s session.Session) {
 	d.sessions.Update(s.ID, func(cur *session.Session) bool {
 		return cur.CleanupFailures >= maxCleanupAttempts
@@ -882,6 +864,7 @@ func (d *Daemon) resetReactionGuards(s session.Session) {
 		// fresh attempt budget rather than inheriting a spent one.
 		if cur.CleanupFailures != 0 {
 			cur.CleanupFailures = 0
+			cur.CleanupRetryAt = time.Time{}
 			c = true
 		}
 		changed = c

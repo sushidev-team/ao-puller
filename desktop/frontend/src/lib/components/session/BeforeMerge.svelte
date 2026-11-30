@@ -274,9 +274,8 @@
   .signals { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:10px 0;border-top:1px solid var(--color-edge);border-bottom:1px solid var(--color-edge); }
   .signal { min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px; }
   @media (prefers-reduced-motion: no-preference) {
-    .signal :global(.merge-spinner) { animation:merge-spin 1.4s linear infinite; }
+    .signal :global(.merge-spinner) { animation:loading-ring 1.4s linear infinite; }
   }
-  @keyframes merge-spin { to { transform:rotate(360deg); } }
   .signal-label { white-space:nowrap;font-size:11px;color:var(--color-ink-2); }
   .signal-value { font-size:10px;line-height:14px;overflow-wrap:normal; }
   @container (max-width: 330px) {

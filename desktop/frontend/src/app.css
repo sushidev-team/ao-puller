@@ -86,6 +86,11 @@
    may spend only two of the three — which is why nothing here needs a 700.
 ---------------------------------------------------------------------------- */
 @theme {
+  --animate-loading-ring: loading-ring 1s linear infinite;
+  @keyframes loading-ring {
+    to { stroke-dashoffset: -100; }
+  }
+
   --color-canvas: #121624; /* app background — Catppuccin `mantle` */
   --color-panel: #191d2f; /* raised surface AND the terminal bg — `base` */
   --color-edge: #333c55; /* panel border / rule — `surface1` */

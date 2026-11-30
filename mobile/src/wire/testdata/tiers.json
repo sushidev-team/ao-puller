@@ -123,6 +123,7 @@
   "relayCred": "read",
   "reload": "never",
   "remote.pair": "never",
+  "removeCleanupWorktree": "never",
   "removeEndedWorktree": "never",
   "renameProject": "never",
   "renameSession": "control",
@@ -191,5 +192,6 @@
   "talkState": "read",
   "tickets": "read",
   "unwatch": "read",
-  "watch": "read"
+  "watch": "read",
+  "worktreeCleanup": "never"
 }

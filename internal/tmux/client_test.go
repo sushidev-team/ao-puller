@@ -142,15 +142,17 @@ func TestListSessionsParsesFormatLines(t *testing.T) {
 }
 
 func TestListSessionsNoServerIsEmptyNotError(t *testing.T) {
-	bin, _ := fakeTmux(t, "", "no server running on /private/tmp/tmux-501/default", 1)
-	c := &Client{Bin: bin}
+	for _, msg := range []string{"no server running on /private/tmp/tmux-501/default", "error connecting to /private/tmp/tmux-501/default (No such file or directory)"} {
+		bin, _ := fakeTmux(t, "", msg, 1)
+		c := &Client{Bin: bin}
 
-	got, err := c.ListSessions(context.Background())
-	if err != nil {
-		t.Fatalf("ListSessions with no server: want nil error, got %v", err)
-	}
-	if got == nil || len(got) != 0 {
-		t.Errorf("want empty non-nil slice, got %#v", got)
+		got, err := c.ListSessions(context.Background())
+		if err != nil {
+			t.Fatalf("ListSessions with no server: want nil error, got %v", err)
+		}
+		if got == nil || len(got) != 0 {
+			t.Errorf("want empty non-nil slice, got %#v", got)
+		}
 	}
 }
 

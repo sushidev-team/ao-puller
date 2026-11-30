@@ -272,6 +272,9 @@ func (d *Daemon) recordEndedAs(s session.Session, reason string) {
 	}
 	if s.PR != nil {
 		info.PRNumber = s.PR.Number
+		if s.Delivery == state.DeliveryMerged && s.PR.State == "MERGED" {
+			info.MergedHead = s.PR.HeadSHA
+		}
 	}
 	for _, a := range s.Apps {
 		if a.PR != nil && a.PR.URL != "" && !slices.Contains(info.PRURLs, a.PR.URL) {

@@ -477,6 +477,10 @@ export function Reload(): $CancellablePromise<void> {
     return $Call.ByID(2597423456);
 }
 
+export function RemoveCleanupWorktree(token: string, discard: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3736576454, token, discard);
+}
+
 /**
  * RemoveEndedWorktree removes a retained checkout through its ended history.
  * force explicitly consents to discarding dirty or unverifiable files.
@@ -653,4 +657,11 @@ export function TakeNotificationSession(): $CancellablePromise<string> {
  */
 export function Tickets(project: string, scope: string): $CancellablePromise<protocol$0.TicketsData> {
     return $Call.ByID(790605014, project, scope);
+}
+
+/**
+ * WorktreeCleanup reads the current inventory. A scan request wakes the background worker.
+ */
+export function WorktreeCleanup(scan: boolean): $CancellablePromise<protocol$0.WorktreeCleanupData> {
+    return $Call.ByID(719611720, scan);
 }

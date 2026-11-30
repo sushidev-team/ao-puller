@@ -98,8 +98,9 @@ type worker struct {
 }
 
 type Daemon struct {
-	log  *log.Logger
-	home string
+	cleanup worktreeInventory
+	log     *log.Logger
+	home    string
 
 	// spend is the usage ledger, per-session spend cache and [load] sample
 	// (usage.go). Its own lock; never held while taking mu.
@@ -663,6 +664,7 @@ type Daemon struct {
 
 func newDaemon(cfg *config.Config, lin linear.API, logger *log.Logger, home string) *Daemon {
 	d := &Daemon{
+		cleanup:  worktreeInventory{request: make(chan struct{}, 1)},
 		log:      logger,
 		home:     home,
 		cfg:      cfg,
@@ -1031,6 +1033,9 @@ func Run(ctx context.Context) error {
 
 	d.wg.Add(1)
 	go d.reconcileLoop(ctx)
+
+	d.wg.Add(1)
+	go d.worktreeScanLoop(ctx)
 
 	d.wg.Add(1)
 	go d.observeLoop(ctx)

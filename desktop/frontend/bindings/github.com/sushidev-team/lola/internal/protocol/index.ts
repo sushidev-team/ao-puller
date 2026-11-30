@@ -211,5 +211,8 @@ export type {
     TicketRow,
     TicketsData,
     UsageInfo,
-    UsageStatus
+    UsageStatus,
+    WorktreeCandidate,
+    WorktreeCleanupData,
+    WorktreeCleanupStatus
 } from "./models.js";

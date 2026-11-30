@@ -362,6 +362,13 @@ export function BulkProjects(_a: P.BulkProjectsArgs): Promise<P.BulkProjectsData
   return unsupported("DaemonService.BulkProjects", MAC_ONLY);
 }
 
+export function WorktreeCleanup(_scan: boolean): Promise<P.WorktreeCleanupData> {
+  return unsupported("DaemonService.WorktreeCleanup", MAC_ONLY);
+}
+export function RemoveCleanupWorktree(_token: string, _discard: boolean): Promise<void> {
+  return unsupported("DaemonService.RemoveCleanupWorktree", MAC_ONLY);
+}
+
 /** Mac only: removes a retained checkout (cmd=removeEndedWorktree is tier never). */
 export function RemoveEndedWorktree(_session: string, _path: string, _force: boolean): Promise<P.KillData> {
   return unsupported("DaemonService.RemoveEndedWorktree", MAC_ONLY);
@@ -523,6 +530,8 @@ export const ROUTES: Routes<typeof Gen.DaemonService, "Panes" | "ShellCreate" | 
   BestOfPick: { kind: "fwd", cmd: "bestOfPick" },
   Broadcast: { kind: "fwd", cmd: "broadcast" },
   BulkProjects: { kind: "platform", reason: MAC_ONLY },
+  WorktreeCleanup: { kind: "platform", reason: MAC_ONLY },
+  RemoveCleanupWorktree: { kind: "platform", reason: MAC_ONLY },
   RemoveEndedWorktree: { kind: "platform", reason: MAC_ONLY },
   CLIInfo: { kind: "platform", reason: MAC_ONLY },
   DecidePlan: { kind: "fwd", cmd: "planDecide" },

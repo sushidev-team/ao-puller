@@ -1,37 +1,39 @@
 <script lang="ts">
   import { updates } from "$lib/update.svelte";
   import { nav } from "$lib/nav.svelte";
+  import { worktreeRemoval } from "$lib/worktreecleanup.svelte";
+  import { store } from "$lib/store.svelte";
+  import Icon from "./Icon.svelte";
   import Button from "./Button.svelte";
 
-  // The version, on its own line at the foot of the sidebar's scrolling body —
-  // deliberately NOT in the utility row below it. That row is for acting on the
-  // daemon (status, restart/stop) and on the app (help, settings); the version
-  // only REPORTS, and sitting among four controls it read as a fifth one while
-  // crowding the row it did not belong to.
-  //
-  // It is still a real control — clicking it opens the update overlay, and an
-  // available update promotes it to an accent chip — because the alternative
-  // (plain text plus a separate "check for updates" entry somewhere) is a worse
-  // trade than one quiet button that happens to also be a label.
+  const cleanup = $derived(store.alive ? store.status?.worktreeCleanup : null);
+
+  const busy = $derived(worktreeRemoval.running || cleanup?.running);
+
+  const cleanupLabel = $derived(
+    worktreeRemoval.running ? "Removing…" : cleanup?.running ? "Scanning…" :
+    cleanup?.count ? `${cleanup.count} worktree${cleanup.count === 1 ? "" : "s"}` : "Worktree cleanup"
+  );
 </script>
 
-<!-- Bottom of the scrolling body: after Activity, above the utility row's
-     border. It is the last row of that grid, so it stays put while Activity
-     scrolls above it. -->
-<div class="flex min-w-0 items-center px-3 pt-2 pb-2.5">
+<div class="flex min-w-0 items-center justify-between gap-1 px-3 pt-2 pb-2.5">
   {#if updates.available}
-    <Button
-      variant="secondary"
-      size="xs"
-      class="num shrink-0 border-accent! text-accent-ink!"
-      title="update available: v{updates.info?.latestVersion}"
-      onclick={() => nav.openOverlay("update")}
-    >
+    <Button variant="secondary" size="xs" class="num border-accent! text-accent-ink!"
+      title="update available: v{updates.info?.latestVersion}" onclick={() => nav.openOverlay("update")}>
       <span aria-hidden="true">↑</span> Update
     </Button>
   {:else}
-    <Button size="xs" class="num shrink-0" title="check for updates" onclick={() => nav.openOverlay("update")}>
-      v{updates.version}
+    <Button size="xs" class="num min-w-0 shrink!" title="check for updates" onclick={() => nav.openOverlay("update")}>
+      <span class="truncate">v{updates.version}</span>
+    </Button>
+  {/if}
+  {#if cleanup}
+    <Button size="xs" icon={!busy && !cleanup.count}
+      class="min-w-0 shrink! {busy || cleanup.count ? 'text-warn!' : ''}"
+      title={busy || cleanup.count ? "Review worktrees" : cleanupLabel}
+      aria-label={cleanupLabel} onclick={() => nav.openOverlay("worktree-cleanup")}>
+      <Icon name={busy ? "loader-circle" : "archive"} size={13} class={busy ? "motion-safe:animate-loading-ring" : ""} />
+      {#if busy || cleanup.count}<span class="truncate">{cleanupLabel}</span>{/if}
     </Button>
   {/if}
 </div>

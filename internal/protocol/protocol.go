@@ -277,10 +277,11 @@ type Response struct {
 // native runtime's external tools (tmux, git, claude) are all resolvable;
 // RuntimeErr names what is missing ("" when ok).
 type StatusData struct {
-	RuntimeOK  bool         `json:"runtimeOk"`
-	RuntimeErr string       `json:"runtimeErr,omitempty"`
-	LinearOK   bool         `json:"linearOk"`
-	Polls      []PollStatus `json:"polls"`
+	WorktreeCleanup *WorktreeCleanupStatus `json:"worktreeCleanup,omitempty"`
+	RuntimeOK       bool                   `json:"runtimeOk"`
+	RuntimeErr      string                 `json:"runtimeErr,omitempty"`
+	LinearOK        bool                   `json:"linearOk"`
+	Polls           []PollStatus           `json:"polls"`
 
 	// Host is this machine's name, for a client that has to say WHICH daemon it
 	// is talking about. A phone reaches the same Mac on a different address at

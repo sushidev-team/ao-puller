@@ -73,7 +73,7 @@
     </div>
     {#if loading}
       <p role="status" class="flex items-center gap-2 py-3 text-sm text-ink-2">
-        <Icon name="loader-circle" size={16} class="animate-spin text-accent-ink" />
+        <Icon name="loader-circle" size={16} class="animate-loading-ring text-accent-ink" />
         Checking dev servers…
       </p>
     {:else}

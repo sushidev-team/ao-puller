@@ -19,4 +19,4 @@
   const mark = $derived(marks[kind]);
 </script>
 
-<Icon name={mark.name} {size} class="{tone === 'warn' ? 'text-warn' : mark.color} {live && kind === 'running' ? 'motion-safe:animate-spin' : live && kind === 'active' ? 'motion-safe:animate-pulse' : ''}" />
+<Icon name={mark.name} {size} class="{tone === 'warn' ? 'text-warn' : mark.color} {live && kind === 'running' ? 'motion-safe:animate-loading-ring' : live && kind === 'active' ? 'motion-safe:animate-pulse' : ''}" />

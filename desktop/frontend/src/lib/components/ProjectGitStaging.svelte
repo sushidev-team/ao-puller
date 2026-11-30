@@ -285,8 +285,7 @@
   .ai-progress { position:relative; overflow:hidden; display:flex; align-items:center; gap:8px; padding:8px 10px; background:color-mix(in srgb,var(--color-accent) 10%,var(--color-panel)); border-block:1px solid color-mix(in srgb,var(--color-accent) 35%,var(--color-edge)); }
   .ai-progress::after { content:''; position:absolute; bottom:0; left:0; width:35%; height:2px; background:var(--color-accent); animation:ai-progress-slide 1.6s ease-in-out infinite; }
   .ai-progress.stopping::after { animation-play-state:paused; opacity:.4; }
-  .ai-progress :global(.ai-spinner) { color:var(--color-accent); animation:ai-progress-spin .9s linear infinite; }
-  @keyframes ai-progress-spin { to { transform:rotate(360deg); } }
+  .ai-progress :global(.ai-spinner) { color:var(--color-accent); animation:loading-ring .9s linear infinite; }
   @keyframes ai-progress-slide { from { transform:translateX(-100%); } to { transform:translateX(390%); } }
   .ai-progress > div { display:grid; gap:4px; flex:1; min-width:0; }
   .ai-progress strong { font-size:13px; font-weight:600; }

@@ -507,10 +507,8 @@ func (n *Native) SpawnWith(ctx context.Context, p config.Project, issue linear.I
 	if err := n.Tmux.NewSession(ctx, id, dir, n.launchLine(p.Name, id, kind, defaultLaunchPrompt(id), model, false)); err != nil {
 		// tmux may have created the session although the call failed: down it
 		// goes first, then the same rollback as every other step.
-		if n.Tmux.Has(ctx, id) {
-			if killErr := n.Tmux.KillSession(ctx, id); killErr != nil {
-				return session.Session{}, fmt.Errorf("runtime: spawn %s: start tmux session: %w (rollback failed: %v; tmux session and worktree %s kept)", id, err, killErr, dir)
-			}
+		if killErr := n.stopFailedLaunch(ctx, id); killErr != nil {
+			return session.Session{}, fmt.Errorf("runtime: spawn %s: start tmux session: %w (rollback failed: %v; tmux session and worktree %s kept)", id, err, killErr, dir)
 		}
 		return fail("start tmux session", err)
 	}
@@ -612,7 +610,7 @@ func (n *Native) Open(ctx context.Context, p config.Project, sessionID, fetchRef
 		// The worktree is DETACHED — there is no lola-owned branch to delete, so
 		// pass "" (Remove's deleteBranch no-ops) and never risk the upstream branch.
 		n.releasePorts(sessionID)
-		if rmErr := n.WT.Remove(ctx, p, dir, "", false); rmErr != nil {
+		if rmErr := n.rollbackWorktree(ctx, p, dir, ""); rmErr != nil {
 			return session.Session{}, fmt.Errorf("runtime: open %s: %s: %w (rollback failed: %v; worktree kept at %s)", sessionID, step, cause, rmErr, dir)
 		}
 		return session.Session{}, fmt.Errorf("runtime: open %s: %s: %w (worktree rolled back)", sessionID, step, cause)
@@ -632,8 +630,8 @@ func (n *Native) Open(ctx context.Context, p config.Project, sessionID, fetchRef
 	}
 
 	if err := n.Tmux.NewSession(ctx, sessionID, dir, n.shellCommand()); err != nil {
-		if n.Tmux.Has(ctx, sessionID) {
-			_ = n.Tmux.KillSession(ctx, sessionID)
+		if killErr := n.stopFailedLaunch(ctx, sessionID); killErr != nil {
+			return session.Session{}, fmt.Errorf("start tmux session: %w (rollback failed: %v; worktree kept at %s)", err, killErr, dir)
 		}
 		return fail("start tmux session", err)
 	}
@@ -689,7 +687,7 @@ func (n *Native) finishShellLaunch(ctx context.Context, p config.Project, sessio
 			delBranch = branch
 		}
 		n.releasePorts(sessionID)
-		if rmErr := n.WT.Remove(ctx, p, dir, delBranch, false); rmErr != nil {
+		if rmErr := n.rollbackWorktree(ctx, p, dir, delBranch); rmErr != nil {
 			return session.Session{}, fmt.Errorf("runtime: open manual %s: %s: %w (rollback failed: %v; worktree kept at %s)", sessionID, step, cause, rmErr, dir)
 		}
 		return session.Session{}, fmt.Errorf("runtime: open manual %s: %s: %w (worktree rolled back)", sessionID, step, cause)
@@ -709,8 +707,8 @@ func (n *Native) finishShellLaunch(ctx context.Context, p config.Project, sessio
 	}
 
 	if err := n.Tmux.NewSession(ctx, sessionID, dir, n.shellCommand()); err != nil {
-		if n.Tmux.Has(ctx, sessionID) {
-			_ = n.Tmux.KillSession(ctx, sessionID)
+		if killErr := n.stopFailedLaunch(ctx, sessionID); killErr != nil {
+			return session.Session{}, fmt.Errorf("start tmux session: %w (rollback failed: %v; worktree kept at %s)", err, killErr, dir)
 		}
 		return fail("start tmux session", err)
 	}
@@ -749,7 +747,7 @@ func (n *Native) finishAgentLaunch(ctx context.Context, p config.Project, id, di
 			delBranch = branch
 		}
 		n.releasePorts(id)
-		if rmErr := n.WT.Remove(ctx, p, dir, delBranch, false); rmErr != nil {
+		if rmErr := n.rollbackWorktree(ctx, p, dir, delBranch); rmErr != nil {
 			return fmt.Errorf("runtime: launch %s: %s: %w (rollback failed: %v; worktree kept at %s)", id, step, cause, rmErr, dir)
 		}
 		n.untrustAgentDir(id, dir)
@@ -788,8 +786,8 @@ func (n *Native) finishAgentLaunch(ctx context.Context, p config.Project, id, di
 	n.recordBaseline(ctx, dir, id)
 	n.trustAgentDir(p.Name, id, dir, kind)
 	if err := n.Tmux.NewSession(ctx, id, dir, n.launchCommand(p.Name, id, kind, false)); err != nil {
-		if n.Tmux.Has(ctx, id) {
-			_ = n.Tmux.KillSession(ctx, id)
+		if killErr := n.stopFailedLaunch(ctx, id); killErr != nil {
+			return nil, fmt.Errorf("start tmux session: %w (rollback failed: %v; worktree kept at %s)", err, killErr, dir)
 		}
 		return nil, rb("start tmux session", err)
 	}
@@ -1312,6 +1310,38 @@ func (n *Native) withPlanBriefing(prompt []byte) []byte {
 	return []byte(b.String())
 }
 
+// A launch can fail because its deadline elapsed. Give rollback its own bounded
+// budget so the dirty check and removal can still finish.
+func rollbackContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+}
+
+func (n *Native) rollbackWorktree(ctx context.Context, p config.Project, dir, branch string) error {
+	ctx, cancel := rollbackContext(ctx)
+	defer cancel()
+	return n.WT.Remove(ctx, p, dir, branch, false)
+}
+
+// A failed new-session may have created a pane. Verify that it is gone before
+// giving rollback a fresh budget to remove the checkout beneath it.
+func (n *Native) stopFailedLaunch(ctx context.Context, id string) error {
+	ctx, cancel := rollbackContext(ctx)
+	defer cancel()
+	if n.Tmux.Has(ctx, id) {
+		return n.Tmux.KillSession(ctx, id)
+	}
+	names, err := n.Tmux.ListSessions(ctx)
+	if err != nil {
+		return err
+	}
+	for _, pane := range names {
+		if pane.Name == id {
+			return n.Tmux.KillSession(ctx, id)
+		}
+	}
+	return nil
+}
+
 // rollback undoes a partially spawned session after step failed with cause:
 // remove the worktree and its freshly created branch with force=false, so
 // uncommitted artifacts refuse with worktree.ErrDirty and stay on disk for
@@ -1319,23 +1349,11 @@ func (n *Native) withPlanBriefing(prompt []byte) []byte {
 // anything, was left behind.
 func (n *Native) rollback(ctx context.Context, p config.Project, id, dir, branch, step string, cause error) error {
 	n.releasePorts(id) // nothing runs in this worktree any more
-	if rmErr := n.WT.Remove(ctx, p, dir, branch, false); rmErr != nil {
+	if rmErr := n.rollbackWorktree(ctx, p, dir, branch); rmErr != nil {
 		return fmt.Errorf("runtime: spawn %s: %s: %w (rollback failed: %v; worktree kept at %s)", id, step, cause, rmErr, dir)
 	}
 	n.untrustAgentDir(id, dir)
 	return fmt.Errorf("runtime: spawn %s: %s: %w (worktree rolled back)", id, step, cause)
-}
-
-// rollbackTmux is rollback for the final step: tmux new-session may have
-// created the session even though the call failed, so it is killed
-// best-effort first (only when tmux actually reports it).
-func (n *Native) rollbackTmux(ctx context.Context, p config.Project, id, dir, branch, step string, cause error) error {
-	if n.Tmux.Has(ctx, id) {
-		if killErr := n.Tmux.KillSession(ctx, id); killErr != nil {
-			return fmt.Errorf("runtime: spawn %s: %s: %w (rollback failed: %v; tmux session and worktree %s kept)", id, step, cause, killErr, dir)
-		}
-	}
-	return n.rollback(ctx, p, id, dir, branch, step, cause)
 }
 
 // Adopt is the restart-recovery scan (PLAN P2.15): it pairs live "lola-*"

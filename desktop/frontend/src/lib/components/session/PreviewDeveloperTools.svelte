@@ -262,7 +262,7 @@
             </div>
           {:else if inspectorTab === "Styles"}
             {#await import("./PreviewStyles.svelte")}
-              <p class="flex items-center gap-2 p-3 text-faint" role="status"><Icon name="loader-circle" size={14} class="text-accent motion-safe:animate-spin"/>Loading CSS editor…</p>
+              <p class="flex items-center gap-2 p-3 text-faint" role="status"><Icon name="loader-circle" size={14} class="text-accent motion-safe:animate-loading-ring"/>Loading CSS editor…</p>
             {:then { default: Styles }}
               {#key documentKey + "/" + tree.find(n => n.selected)?.id}
                 <Styles {element} oncomputed={() => showDetail("Computed")}

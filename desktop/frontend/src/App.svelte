@@ -28,6 +28,7 @@
   const trackWidth = $derived(nav.gitMode ? Math.min(Math.max(PROJECTS_GIT_MIN, nav.projectsWidth), sidebarLimit(windowWidth)) : sideWidth);
   import { isChord } from "$lib/keys";
   import { reflowGridRows } from "$lib/reflow";
+  import WorktreeCleanup from "$lib/components/WorktreeCleanup.svelte";
   import Sidebar from "$lib/components/Sidebar.svelte";
   import MainTopBar from "$lib/components/MainTopBar.svelte";
   import PushErrorBanner from "$lib/components/PushErrorBanner.svelte";
@@ -574,6 +575,8 @@
   <ProjectBroadcast project={nav.overlayProject} />
 {:else if nav.overlay === "dev-preview"}
   {#key nav.overlayProject}<ProjectDevPreview project={nav.overlayProject} />{/key}
+{:else if nav.overlay === "worktree-cleanup"}
+  <WorktreeCleanup />
 {:else if nav.overlay === "doctor"}
   <DoctorOverlay />
 {:else if nav.overlay === "settings"}

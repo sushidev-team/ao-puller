@@ -944,6 +944,10 @@ Any unset field takes its default, so you can override just one thing (e.g.
 and leave the rest alone. Explicit `false`/`0`/`""` are honored, not treated as
 "unset".
 
+The daemon scans standalone projects’ Lola-managed worktrees at startup and every 24 hours. The desktop sidebar shows an amber count when there are folders to review. Open **Worktree cleanup** beside the version to review disk estimates or **Scan now** to run another background scan. A recorded merge or a checkout at least 14 days old can qualify. Current sessions, open Lola terminals and locked worktrees are excluded. Removing selected folders keeps local branches. Checkouts with changes, detached commits or unverifiable contents require explicit discard confirmation.
+
+If automatic merged cleanup repeatedly fails, Lola notifies once. For a standalone session it retries daily after checking that the local checkout still matches the merged PR. Failed launches get a separate rollback deadline so a timeout can still clean up a new checkout.
+
 Automatic prompts wait while **any terminal client is attached** to the session
 or its composer contains a draft. Close or detach the session's live terminals
 to release it to automation; an idle timeout never clears or submits your text.

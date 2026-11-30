@@ -21,10 +21,10 @@ describe("Button loading", () => {
   it("draws a spinner ahead of the label", () => {
     render(ButtonHarness, { loading: true });
     const spinner = screen.getByRole("button", { name: /Active/ }).firstElementChild;
-    expect(spinner?.getAttribute("class")).toContain("animate-spin");
+    expect(spinner?.getAttribute("class")).toContain("animate-loading-ring");
     // It slows under reduced motion rather than freezing: a still spinner reads
     // as a hung app, which is the opposite of the message.
-    expect(spinner?.getAttribute("class")).toContain("motion-reduce:animate-[spin_1.8s_linear_infinite]");
+    expect(spinner?.getAttribute("class")).toContain("motion-reduce:animate-[loading-ring_1.8s_linear_infinite]");
   });
 
   it("is an ordinary enabled button when it is not loading", () => {
@@ -32,7 +32,7 @@ describe("Button loading", () => {
     const btn = screen.getByRole("button", { name: /Active/ });
     expect(btn).toBeEnabled();
     expect(btn).not.toHaveAttribute("aria-busy");
-    expect(btn.querySelector(".animate-spin")).toBeNull();
+    expect(btn.querySelector(".animate-loading-ring")).toBeNull();
   });
 
   // A call site's own disabled must survive: loading only ever ADDS the state.

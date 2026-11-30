@@ -97,7 +97,7 @@
           {groupCode(pairing.code)}
         </p>
         <p class="flex items-center gap-2 text-subhead font-normal text-faint" role="status">
-          <Icon name="loader-circle" size={16} class="animate-spin motion-reduce:animate-none" />
+          <Icon name="loader-circle" size={16} class="animate-loading-ring motion-reduce:animate-none" />
           <span>{copy.connect.code.status}</span>
         </p>
       {/if}

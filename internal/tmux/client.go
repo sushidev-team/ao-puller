@@ -182,7 +182,9 @@ func (c *Client) ListSessions(ctx context.Context) ([]Session, error) {
 	out, stderr, err := c.run(ctx, "ls", "-F", listFormat)
 	if err != nil {
 		var ee *exec.ExitError
-		if errors.As(err, &ee) && ee.ExitCode() == 1 && strings.Contains(stderr, "no server") {
+		msg := strings.TrimSpace(stderr)
+		missingSocket := strings.HasPrefix(msg, "error connecting to ") && strings.HasSuffix(msg, " (No such file or directory)")
+		if errors.As(err, &ee) && ee.ExitCode() == 1 && (strings.HasPrefix(msg, "no server running on ") || missingSocket) {
 			return []Session{}, nil
 		}
 		return nil, err

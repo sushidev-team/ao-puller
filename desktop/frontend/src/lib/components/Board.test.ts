@@ -136,13 +136,13 @@ describe("BoardPanel motion", () => {
 
   it("sits still for an idle agent", () => {
     const { container } = render(BoardPanel, { session: sess(plan(), { agentState: "idle" }) });
-    expect(container.querySelector('[class*="animate-pulse"], [class*="animate-spin"], .shimmer')).toBeNull();
+    expect(container.querySelector('[class*="animate-pulse"], [class*="animate-loading-ring"], .shimmer')).toBeNull();
   });
 
   it("sits still for a stale report even mid-turn", () => {
     const old = { ...plan(), updatedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString() };
     const { container } = render(BoardPanel, { session: sess(old, { agentState: "working" }) });
-    expect(container.querySelector('[class*="animate-pulse"], [class*="animate-spin"], .shimmer')).toBeNull();
+    expect(container.querySelector('[class*="animate-pulse"], [class*="animate-loading-ring"], .shimmer')).toBeNull();
   });
 });
 

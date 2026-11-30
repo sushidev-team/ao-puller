@@ -1999,3 +1999,20 @@ func TestSpawnRequirePlanGatesAndBriefs(t *testing.T) {
 		t.Fatal("an ungated project must not get the plan briefing")
 	}
 }
+
+func TestRollbackAfterExpiredLaunchStillChecksAndRemovesWorktree(t *testing.T) {
+	f := newFixture(t, "", "")
+	dir := filepath.Join(f.root, f.p.Name, "lola-nori-timeout")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := f.n.rollbackWorktree(ctx, f.p, dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	calls := loggedArgs(t, f.gitLog)
+	if !strings.Contains(calls, "status --porcelain") || !strings.Contains(calls, "worktree remove "+dir) || strings.Contains(calls, "--force") {
+		t.Fatalf("unsafe rollback: %s", calls)
+	}
+}

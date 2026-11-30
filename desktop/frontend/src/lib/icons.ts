@@ -52,7 +52,7 @@ import Info from '@lucide/svelte/icons/info';
 import Layers from '@lucide/svelte/icons/layers';
 import List from '@lucide/svelte/icons/list';
 import ListFilter from '@lucide/svelte/icons/list-filter';
-import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+import LoadingRing from './components/LoadingRing.svelte';
 import Maximize2 from '@lucide/svelte/icons/maximize-2';
 import Menu from '@lucide/svelte/icons/menu';
 import Minimize2 from '@lucide/svelte/icons/minimize-2';
@@ -175,7 +175,7 @@ export const icons = {
   'list': List,
   'list-filter': ListFilter,
   'lock': Lock,
-  'loader-circle': LoaderCircle,
+  'loader-circle': LoadingRing,
   'maximize-2': Maximize2,
   'menu': Menu,
   'minimize-2': Minimize2,

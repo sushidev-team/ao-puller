@@ -153,7 +153,9 @@ func (n *Native) spawnStack(ctx context.Context, p config.Project, issue linear.
 
 	rec := session.Session{ID: id, Project: p.Name, Issue: issue.Identifier, Branch: branch, Stack: true, Kind: session.KindLinear}
 	fail := func(step string, cause error) (session.Session, error) {
-		if rbErr := n.removeStack(ctx, rec, false); rbErr != nil {
+		cleanup, cancel := rollbackContext(ctx)
+		defer cancel()
+		if rbErr := n.removeStack(cleanup, rec, false); rbErr != nil {
 			return session.Session{}, fmt.Errorf("runtime: spawn %s: %s: %w (rollback failed: %v; session folder kept at %s)", id, step, cause, rbErr, dir)
 		}
 		return session.Session{}, fmt.Errorf("runtime: spawn %s: %s: %w (rolled back)", id, step, cause)
@@ -192,10 +194,8 @@ func (n *Native) spawnStack(ctx context.Context, p config.Project, issue linear.
 	}
 	n.trustAgentDir(p.Name, id, dir, kind)
 	if err := n.Tmux.NewSession(ctx, id, dir, n.launchLine(p.Name, id, kind, defaultLaunchPrompt(id), model, false)); err != nil {
-		if n.Tmux.Has(ctx, id) {
-			if killErr := n.Tmux.KillSession(ctx, id); killErr != nil {
-				return session.Session{}, fmt.Errorf("runtime: spawn %s: start tmux session: %w (rollback failed: %v; tmux session and folder %s kept)", id, err, killErr, dir)
-			}
+		if killErr := n.stopFailedLaunch(ctx, id); killErr != nil {
+			return session.Session{}, fmt.Errorf("runtime: spawn %s: start tmux session: %w (rollback failed: %v; tmux session and folder %s kept)", id, err, killErr, dir)
 		}
 		return fail("start tmux session", err)
 	}

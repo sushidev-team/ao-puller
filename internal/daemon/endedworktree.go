@@ -58,25 +58,8 @@ func (d *Daemon) handleRemoveEndedWorktree(ctx context.Context, id, path string,
 	}
 	// A stale history entry cannot authorize removal of a newly adopted session,
 	// borrowed checkout, or stack member. Check overlaps in both directions.
-	for _, s := range d.sessions.Snapshot() {
-		paths := []string{s.Worktree, sessionWorktree(home, s)}
-		for _, app := range s.Apps {
-			paths = append(paths, app.Worktree)
-		}
-		for _, other := range paths {
-			if other == "" {
-				continue
-			}
-			if resolved, err := filepath.EvalSymlinks(other); err == nil {
-				other = resolved
-			}
-			if s.ID == id || endedPathOverlaps(actual, other) {
-				return refuse("this worktree belongs to a current session; refresh and remove it through that session")
-			}
-		}
-		if s.ID == id {
-			return refuse("this session is current again; refresh and try again")
-		}
+	if currentWorktreeOverlap(home, actual, id, d.sessions.Snapshot()) {
+		return refuse("this worktree belongs to a current session; refresh and remove it through that session")
 	}
 	ctx, cancel := context.WithTimeout(ctx, killExecTimeout)
 	defer cancel()
@@ -89,23 +72,8 @@ func (d *Daemon) handleRemoveEndedWorktree(ctx context.Context, id, path string,
 			return refuse("this session still has terminals; close them before removing its retained worktree")
 		}
 	}
-	// Never re-capture a pin from an agent-writable .git pointer. New history
-	// preserves isolation; older history requires a surviving pin or explicit
-	// consent to discarding files whose cleanliness cannot be verified.
-	sandbox := "unknown"
-	knownHost := false
-	if isolation := ended.Isolation; isolation != nil {
-		sandbox = isolation.Sandbox
-		if sandbox == "" && isolation.GitPin != nil {
-			sandbox = "unknown" // a pin outlives a move back to a host agent
-		}
-		knownHost = sandbox == "" && isolation.GitPin == nil
-		if isolation.GitPin != nil && isolation.GitPin.Valid() {
-			gitguard.Set(path, *isolation.GitPin)
-		}
-	}
-	pinnedPath, pin, pinned := gitguard.Lookup(path)
-	if !knownHost && (!pinned || pinnedPath != filepath.Clean(path) || !pin.Valid()) {
+	sandbox, verifiable := endedGitIsolation(path, ended)
+	if !verifiable {
 		if !force {
 			return refuse("retained worktree changes cannot be verified safely; explicit discard confirmation is required")
 		}
@@ -139,4 +107,27 @@ func endedPathOverlaps(a, b string) bool {
 		return err == nil && (rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))))
 	}
 	return within(a, b) || within(b, a)
+}
+
+func endedGitIsolation(path string, ended *sshstore.EndedInfo) (string, bool) {
+	// Never re-capture a pin from an agent-writable .git pointer. New history
+	// preserves isolation; older history requires a surviving pin or explicit
+	// consent to discarding files whose cleanliness cannot be verified.
+	sandbox := "unknown"
+	knownHost := false
+	if isolation := ended.Isolation; isolation != nil {
+		sandbox = isolation.Sandbox
+		if sandbox == "" && isolation.GitPin != nil {
+			sandbox = "unknown" // a pin outlives a move back to a host agent
+		}
+		knownHost = sandbox == "" && isolation.GitPin == nil
+		if isolation.GitPin != nil && isolation.GitPin.Valid() {
+			gitguard.Set(path, *isolation.GitPin)
+		}
+	}
+	pinnedPath, pin, pinned := gitguard.Lookup(path)
+	if pinned && sandbox == "" {
+		sandbox = "unknown"
+	}
+	return sandbox, knownHost && !pinned || pinned && pinnedPath == filepath.Clean(path) && pin.Valid()
 }

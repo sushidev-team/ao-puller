@@ -107,6 +107,21 @@ func (s *DaemonService) DecidePlan(session string, approve bool, comment string)
 	return call(protocol.Request{Cmd: "planDecide", Session: session, Args: args}, shortTimeout, nil)
 }
 
+// WorktreeCleanup reads the current inventory. A scan request wakes the background worker.
+func (s *DaemonService) WorktreeCleanup(scan bool) (protocol.WorktreeCleanupData, error) {
+	var data protocol.WorktreeCleanupData
+	req := protocol.Request{Cmd: "worktreeCleanup"}
+	if scan {
+		req.Text = "scan"
+	}
+	err := call(req, shortTimeout, &data)
+	return data, err
+}
+
+func (s *DaemonService) RemoveCleanupWorktree(token string, discard bool) error {
+	return call(protocol.Request{Cmd: "removeCleanupWorktree", Text: token, Force: discard}, longTimeout, nil)
+}
+
 // RemoveEndedWorktree removes a retained checkout through its ended history.
 // force explicitly consents to discarding dirty or unverifiable files.
 func (s *DaemonService) RemoveEndedWorktree(session, path string, force bool) (protocol.KillData, error) {

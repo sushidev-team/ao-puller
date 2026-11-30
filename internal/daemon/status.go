@@ -148,6 +148,11 @@ func (d *Daemon) statusData(ctx context.Context) protocol.StatusData {
 		Host:       machineName(),
 		Usage:      d.usageStatus(time.Now()),
 	}
+	d.cleanup.mu.Lock()
+	if d.cleanup.request != nil {
+		sd.WorktreeCleanup = &protocol.WorktreeCleanupStatus{Running: d.cleanup.running, Count: len(d.cleanup.items)}
+	}
+	d.cleanup.mu.Unlock()
 	sd.LinearAgent = d.linearAgentStatus()
 	for _, p := range polls {
 		ps := d.status.get(p.name)

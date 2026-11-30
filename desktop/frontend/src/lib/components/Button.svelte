@@ -91,8 +91,8 @@
   // `motion-reduce` slows it rather than stopping it — an animation is the whole
   // message here, and a frozen spinner says "hung".
   const SPINNER =
-    "size-3.5 shrink-0 animate-spin " +
-    "motion-reduce:animate-[spin_1.8s_linear_infinite]";
+    "size-3.5 shrink-0 animate-loading-ring " +
+    "motion-reduce:animate-[loading-ring_1.8s_linear_infinite]";
 </script>
 
 <script lang="ts">

@@ -6,6 +6,7 @@
   import { store } from "$lib/store.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import Button from "$lib/components/Button.svelte";
+  import { formatDiskBytes } from "$lib/diskbytes";
   import TimeAgo from "$lib/components/TimeAgo.svelte";
 
   // Open with a FRESH check every time, not just when nothing was loaded yet.
@@ -17,17 +18,6 @@
     if (!updates.checking) void updates.check(true);
   });
 
-  function fmtBytes(n: number): string {
-    if (!n || n <= 0) return "";
-    const units = ["B", "KB", "MB", "GB"];
-    let v = n;
-    let i = 0;
-    while (v >= 1024 && i < units.length - 1) {
-      v /= 1024;
-      i++;
-    }
-    return `${v.toFixed(v < 10 && i > 0 ? 1 : 0)} ${units[i]}`;
-  }
 
   // Prefer the per-version changelog (current < v <= latest); fall back to the
   // latest release's notes when the intermediate list is empty.
@@ -86,7 +76,7 @@
       </div>
 
       {#if updates.info?.assetSize}
-        <div class="num text-sm text-faint">download size: {fmtBytes(updates.info.assetSize)}</div>
+        <div class="num text-sm text-faint">download size: {formatDiskBytes(updates.info.assetSize)}</div>
       {/if}
 
       {#if notesList.length}
@@ -114,7 +104,7 @@
           <div class="num text-sm text-faint">
             downloading… {pct}%
             {#if updates.progress?.totalBytes}
-              · {fmtBytes(updates.progress.downloadedBytes)} / {fmtBytes(updates.progress.totalBytes)}
+              · {formatDiskBytes(updates.progress.downloadedBytes)} / {formatDiskBytes(updates.progress.totalBytes)}
             {/if}
           </div>
         </div>

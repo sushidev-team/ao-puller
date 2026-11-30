@@ -117,7 +117,7 @@
   {#each starting as t (t.issue)}
     <div class="sidebar-session-item compact" role="status" data-roster-starting={t.issue}>
       <div class="sidebar-session-row">
-        <span class="sidebar-state-mark row-span-2 self-start text-accent"><Icon name="loader-circle" size={14} class="animate-spin motion-reduce:animate-none" /></span>
+        <span class="sidebar-state-mark row-span-2 self-start text-accent"><Icon name="loader-circle" size={14} class="animate-loading-ring motion-reduce:animate-none" /></span>
         <span class="sidebar-session-title col-start-2 col-end-4 min-w-0 truncate text-ink-2">{t.title || t.issue}</span>
         <span class="sidebar-session-meta col-start-2 col-end-4 min-w-0 truncate text-faint">{t.title ? `${t.issue} · ` : ''}Starting in {store.displayNameFor(t.project)}…</span>
       </div>

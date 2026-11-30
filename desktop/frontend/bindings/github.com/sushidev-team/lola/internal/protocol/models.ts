@@ -4031,6 +4031,7 @@ export interface StackMember {
  * RuntimeErr names what is missing ("" when ok).
  */
 export interface StatusData {
+    "worktreeCleanup"?: WorktreeCleanupStatus | null;
     "runtimeOk": boolean;
     "runtimeErr"?: string;
     "linearOk": boolean;
@@ -4254,4 +4255,28 @@ export interface UsageStatus {
      * (internal/quota). Claude includes availability when no figures are known.
      */
     "quotas"?: QuotaInfo[] | null;
+}
+
+export interface WorktreeCandidate {
+    "token": string;
+    "path": string;
+    "title": string;
+    "project": string;
+    "reason": string;
+    "bytes"?: number;
+}
+
+export interface WorktreeCleanupData {
+    "running": boolean;
+    "items": WorktreeCandidate[] | null;
+    "error"?: string;
+}
+
+/**
+ * Only the count and activity go in the status broadcast. Paths and removal
+ * tokens are available solely through the desktop's local socket.
+ */
+export interface WorktreeCleanupStatus {
+    "running": boolean;
+    "count": number;
 }
