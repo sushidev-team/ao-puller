@@ -40,8 +40,14 @@ it("fits the live viewport into the stage while keeping desktop responsive", () 
 
 it("crops a scaled arrow around its endpoints within the visible preview", () => {
   const frame = new DOMRect(80, 20, 400, 600);
-  expect(annotationCrop(frame, { x: 140, y: 32, w: 300, h: 120 }, 0.5, 420, 400))
+  expect(annotationCrop(frame, { x: 140, y: 32, w: 300, h: 120 }, 0.5, 420, 400, "arrow"))
     .toEqual({ x: 80, y: 20, w: 340, h: 108 });
+});
+
+it("clips a section screenshot to its visible pixels at the preview scale", () => {
+  const frame = new DOMRect(80, 20, 400, 600);
+  expect(annotationCrop(frame, { x: -20, y: 32, w: 240, h: 900 }, 0.5, 420, 400, "section"))
+    .toEqual({ x: 80, y: 36, w: 110, h: 364 });
 });
 
 it("names the page on the dev server's origin, not the proxy's", () => {

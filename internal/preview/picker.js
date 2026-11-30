@@ -89,7 +89,7 @@
 
   function alignSelection() {
     if (!selected) return;
-    if (!selectionArea) draw(selected);
+    // The host draws the selection so it can capture the original page colors.
     var r = anchoredRect(selected, selectionArea);
     post({ type: "selection-bounds", rect: { x: r.left, y: r.top, w: r.width, h: r.height } });
   }

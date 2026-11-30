@@ -198,7 +198,8 @@ it('highlights a clicked element and reports only enclosed visible targets for a
     expect(post.mock.calls.map(([m]) => m).findLast(m => m.type === 'pick')).toMatchObject({
       selector:'button#one', html: nodes[0].outerHTML,
     });
-    expect(highlight.style.display).toBe('block');
+    expect(highlight.style.display).toBe('none');
+    expect(post.mock.calls.map(([m]) => m).findLast(m => m.type === 'selection-bounds').rect).toEqual({x:10,y:10,w:25,h:20});
     const pick = (w: number) => {
       send({type:'pick', on:true});
       send({type:'pick-at', x:0, y:0, region:true, rect:{x:0,y:0,w,h:40}});

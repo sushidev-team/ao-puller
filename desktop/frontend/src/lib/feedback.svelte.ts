@@ -27,7 +27,7 @@ export type Draft = {
 
 const KEY = "lola.diff.drafts";
 
-export type ElementDraft = FeedbackElement & { reviewKey?: string; images?: string[]; mark?: PreviewMark; targets?: string[]; moreTargets?: boolean };
+export type ElementDraft = FeedbackElement & { reviewKey?: string; screenshot?: string; images?: string[]; mark?: PreviewMark; targets?: string[]; moreTargets?: boolean };
 
 export function annotationCaption(element: ElementDraft): string {
   if (element.note || !element.mark) return element.note;
@@ -37,7 +37,7 @@ export function annotationCaption(element: ElementDraft): string {
 
 // Conversation and the agent both recognize the session-local image paths in
 // the message. Keep them separate from editable prose until the note is sent.
-export function elementForAgent({ reviewKey, images, mark, targets, moreTargets, ...element }: ElementDraft): FeedbackElement {
+export function elementForAgent({ reviewKey, screenshot, images, mark, targets, moreTargets, ...element }: ElementDraft): FeedbackElement {
   if (mark) {
     element.annotation = describeMark(mark, element.selector);
     if (mark.kind === "text") {
@@ -50,11 +50,16 @@ export function elementForAgent({ reviewKey, images, mark, targets, moreTargets,
     if (moreTargets) element.annotation += "\nAdditional elements omitted.";
   }
   if (mark?.arrow?.snapshot) images = [mark.arrow.snapshot, ...(images ?? [])];
-  if (!element.note && mark && !images?.length) {
+  if (!element.note && mark && !images?.length && !screenshot) {
     return { ...element, note: annotationCaption({ ...element, mark }) };
   }
-  if (!images?.length) return element;
-  const note = [element.note || (mark?.arrow?.snapshot ? "See the marked preview." : ""), ...images].filter(Boolean).join("\n");
+  if (!images?.length && !screenshot) return element;
+  const note = [
+    element.note || (mark?.arrow?.snapshot ? "See the marked preview." : ""),
+    screenshot && "Selected section screenshot at comment time:",
+    screenshot,
+    ...(images ?? []),
+  ].filter(Boolean).join("\n");
   // renderFeedbackElement clips at feedbackMaxBodyRunes. Never truncate a path.
   if (Array.from(note).length > 4000) throw new Error("Send these images in smaller batches so each attachment reaches the agent.");
   return { ...element, note };

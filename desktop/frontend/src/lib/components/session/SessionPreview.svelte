@@ -59,6 +59,7 @@
   let imageSeq = 0, commentSeq = $state(0);
   const dropId = $derived("preview-comment-" + commentId + "-" + commentSeq);
   const imagePaths = $derived(images.flatMap(im => im.path ? [im.path] : []));
+  let screenshot = $state<string>();
   let mark = $state.raw<PreviewMark>();
   const editingLabel = $derived(!!picked && mark?.kind === "text");
   let label = $state("");
@@ -71,7 +72,7 @@
   const labelShift = $derived({ x: Math.max(0, labelWidth - labelRoom.w), y: Math.max(0, labelHeight - labelRoom.h) });
   const readyToSave = $derived((mark?.kind === "text" ? !!label.trim() : !!mark || !!note.trim() || images.length > 0) && images.every(im => im.path));
   let editingDraft = $state.raw<ElementDraft>();
-  const modified = $derived((mark?.kind === "text" && label.trim() !== (editingDraft?.mark?.label ?? "")) || note.trim() !== (editingDraft?.note ?? "") ||
+  const modified = $derived((!!editingDraft && screenshot !== editingDraft.screenshot) || (mark?.kind === "text" && label.trim() !== (editingDraft?.mark?.label ?? "")) || note.trim() !== (editingDraft?.note ?? "") ||
     images.length !== (editingDraft?.images?.length ?? 0) || images.some((im, i) => im.path !== editingDraft?.images?.[i]));
   let editor = $state<HTMLDivElement>();
   let stage = $state<HTMLDivElement>();
@@ -90,7 +91,9 @@
     return key === "c" ? "comment" : tools.find(t => t.key === key)?.id;
   }
   let pendingMark = $state.raw<PreviewMark>();
-  let capturing = $state.raw<PreviewMark>();
+  let capturing = $state.raw<{ overlay?: PreviewMark }>();
+  // Only a pick requested by the host drawing surface can start a screenshot.
+  let requestedElement = false;
   let targets = $state.raw<string[]>([]);
   let moreTargets = $state(false);
   let selectedDraft = $state.raw<ElementDraft>();
@@ -106,6 +109,7 @@
   });
   function inspect(point: Point, drawn?: PreviewMark, previous?: ElementDraft) {
     if (!frame?.contentWindow || !commentAvailable || pendingMark || pendingEdit || (!previous && !picking)) return;
+    requestedElement = !drawn && tool === "comment";
     if (previous && drawn) pendingEdit = { id: ++editSeq, previous, mark: drawn };
     else pendingMark = drawn;
     frame?.contentWindow?.postMessage({
@@ -447,6 +451,8 @@
   }
 
   function frameLoaded() {
+    requestedElement = false;
+    capturing = undefined;
     loadingPage = false;
     pendingLoginDoc = "";
     pickerReady = false;
@@ -463,6 +469,8 @@
   }
 
   function tell(on: boolean) {
+    requestedElement = false;
+    capturing = undefined;
     if (!on) pendingMark = undefined;
     if (src) frame?.contentWindow?.postMessage({ target: PICKER_SOURCE, type: "pick", on, tool }, frameOrigin);
   }
@@ -538,8 +546,8 @@
   }
 
   const toolsAvailable = $derived(active && pickerReady && !preparing && canComment && !loginsOpen && !confirm.request);
-  const commentAvailable = $derived(toolsAvailable && !picked);
-  const canChooseTool = $derived(toolsAvailable && !pendingMark && !pendingEdit && (!picked || readyToSave || !modified));
+  const commentAvailable = $derived(toolsAvailable && !picked && !capturing);
+  const canChooseTool = $derived(toolsAvailable && !capturing && !pendingMark && !pendingEdit && (!picked || readyToSave || !modified));
   $effect(() => {
     if (documentId && frame?.contentWindow) frame.contentWindow.postMessage({
       target: PICKER_SOURCE, type: "comment-shortcut", documentId, enabled: commentAvailable, keys: shortcutKeys,
@@ -638,6 +646,8 @@
         pickerReady = true;
         picking = !!d.picking;
         if (d.documentId && d.documentId === documentId) return;
+        requestedElement = false;
+        capturing = undefined;
         pendingMark = undefined;
         pendingEdit = undefined;
         selectedDraft = undefined;
@@ -684,7 +694,7 @@
         showExitHint();
         return;
       }
-      if (d?.source === PICKER_SOURCE && d.type === "selection-bounds" && picked) {
+      if (d?.source === PICKER_SOURCE && d.type === "selection-bounds" && (picked || capturing)) {
         const r = e.data.rect;
         if (r && [r.x, r.y, r.w, r.h].every(Number.isFinite)) bounds = { x: r.x, y: r.y, w: r.w, h: r.h };
       }
@@ -695,38 +705,52 @@
       if (p && (editing || picking) && active && canComment && !picked) {
         if (capturing || (d?.documentId && d.documentId !== documentId)) return;
         const drawn = editing?.mark ?? pendingMark;
-        const r = e.data.rect;
-        if (!drawn) {
-          openEditor(p);
-          return;
-        }
+        const rawRect = e.data.rect;
+        const r: Rect | undefined = rawRect && [rawRect.x, rawRect.y, rawRect.w, rawRect.h].every(Number.isFinite)
+          ? { x: rawRect.x, y: rawRect.y, w: rawRect.w, h: rawRect.h } : undefined;
+        bounds = drawn ?? r;
+        const captureSection = requestedElement || (drawn?.kind === "area" && (!editing || !!editing.previous.screenshot));
+        requestedElement = false;
+        let sectionImage: string | undefined;
         let arrow: PreviewMark["arrow"];
         const evidence = e.data.arrow;
-        if (drawn.kind === "arrow" && typeof evidence?.tail === "string" && typeof evidence.tip === "string") {
+        if (drawn?.kind === "arrow" && typeof evidence?.tail === "string" && typeof evidence.tip === "string") {
           arrow = { tail: evidence.tail.slice(0, 650), tip: evidence.tip.slice(0, 650) };
-          if (evidence.embedded === true && req) {
-            const doc = documentId, request = req, root = session?.attachmentRoot || session?.worktree || "";
-            const current = () => active && frame?.isConnected && doc === documentId && req === request &&
-              drawn === (editing ? pendingEdit?.mark : pendingMark);
-            try {
-              flushSync(() => { capturing = drawn; });
-              const jpg = await annotationSnapshot(frame, drawn, layout.scale);
-              if (current()) arrow.snapshot = await PreviewService.SaveAnnotationImage(root, jpg);
-            } catch {
-              if (current()) store.setFlash("Couldn’t attach the marked preview. The arrow still includes its endpoints.", "warn");
-            } finally {
-              capturing = undefined;
+        }
+        const captureArrow = !!arrow && evidence.embedded === true;
+        const rect = drawn ?? r;
+        if (req && rect && (captureSection || captureArrow)) {
+          const doc = documentId, request = req, root = session?.attachmentRoot || session?.worktree || "";
+          const capture = { overlay: captureArrow ? drawn : undefined };
+          const current = () => capturing === capture && active && canComment && frame?.isConnected &&
+            doc === documentId && req === request && drawn === (editing ? pendingEdit?.mark : pendingMark);
+          try {
+            flushSync(() => { capturing = capture; });
+            const jpg = await annotationSnapshot(frame, rect, layout.scale, captureArrow ? "arrow" : "section");
+            if (current()) {
+              const path = await PreviewService.SaveAnnotationImage(root, jpg);
+              if (captureArrow && arrow) arrow.snapshot = path;
+              else sectionImage = path;
             }
-            if (!current()) {
-              if (pendingMark === drawn) pendingMark = undefined;
-              if (editing && pendingEdit === editing) pendingEdit = undefined;
-              return;
-            }
+          } catch {
+            if (current()) store.setFlash("Couldn’t attach the preview screenshot. You can still send the annotation.", "warn");
           }
+          const valid = current();
+          if (capturing === capture) capturing = undefined;
+          if (!valid) {
+            if (pendingMark === drawn) pendingMark = undefined;
+            if (editing && pendingEdit === editing) pendingEdit = undefined;
+            return;
+          }
+        }
+        if (!drawn) {
+          openEditor(p, undefined, undefined, bounds);
+          screenshot = sectionImage;
+          return;
         }
         pendingEdit = undefined;
         pendingMark = undefined;
-        if (!req || !r || !Number.isFinite(r.x) || !Number.isFinite(r.y)) return;
+        if (!req || !r) return;
         const placed = { ...drawn, arrow, ...(drawn.kind === "text" && { page: undefined }), x: drawn.x - r.x, y: drawn.y - r.y };
         const enclosed = Array.isArray(e.data.targets)
           ? e.data.targets.slice(0, 16).filter((t: unknown) => typeof t === "string").map((t: string) => t.slice(0, 256)) : [];
@@ -734,19 +758,20 @@
           const old = editing.previous;
           const anchor = elementDraft(p);
           if (!drafts.includes(old) || old.url !== anchor.url) return;
-          const updated = { ...old, selector: anchor.selector, html: anchor.html, text: anchor.text, mark: placed, targets: enclosed, moreTargets: e.data.moreTargets === true };
+          const updated = { ...old, screenshot: sectionImage, selector: anchor.selector, html: anchor.html, text: anchor.text, mark: placed, targets: enclosed, moreTargets: e.data.moreTargets === true };
           const number = drafts.indexOf(old) + 1;
           measuredDrafts[number - 1] = updated;
           commentRects = commentRects.map(box => box.number === number ? { number, x: drawn.x, y: drawn.y, w: drawn.w, h: drawn.h } : box);
           feedback.addElement(req.sessionId, updated, old);
           if (selectedDraft === old) selectedDraft = updated;
         } else if (tool === "comment" || drawn.kind === "text") {
-          openEditor(p, undefined, placed, drawn);
+          openEditor(p, undefined, placed, bounds);
+          screenshot = sectionImage;
           targets = enclosed;
           moreTargets = e.data.moreTargets === true;
         } else {
           try {
-            feedback.addElement(req.sessionId, { ...elementDraft(p), mark: placed, targets: enclosed, moreTargets: e.data.moreTargets === true });
+            feedback.addElement(req.sessionId, { ...elementDraft(p), screenshot: sectionImage, mark: placed, targets: enclosed, moreTargets: e.data.moreTargets === true });
             tell(true); // The iframe disarms after resolving a pick. Keep this drawing tool active.
           } catch (err) { store.setFlash(String(err), "bad"); }
         }
@@ -804,6 +829,7 @@
     label = draft?.mark?.label ?? "";
     commentSeq++;
     images = (draft?.images ?? []).map(path => ({ id: ++imageSeq, path, thumb: req && ssh.view(req.sessionId).sentThumbs.get(path) }));
+    screenshot = draft?.screenshot;
     picked = p;
     editingDraft = draft;
     bounds = placement;
@@ -881,7 +907,7 @@
     if (mark?.kind === "text" && label !== label.trim()) flushSync(() => { label = label.trim(); });
     const savedMark = mark?.kind === "text" ? { ...mark, label: label.trim(), x: mark.x - labelShift.x, y: mark.y - labelShift.y,
       w: labelMeasure?.offsetWidth || mark.w, h: labelMeasure?.offsetHeight || mark.h } : mark;
-    const element = { ...elementDraft(picked), note: note.trim(), ...(savedMark && { mark: savedMark, targets, moreTargets }), ...(imagePaths.length ? { images: imagePaths } : {}) };
+    const element = { ...elementDraft(picked), note: note.trim(), screenshot, ...(savedMark && { mark: savedMark, targets, moreTargets }), ...(imagePaths.length ? { images: imagePaths } : {}) };
     try {
       elementForAgent(element); // Validate attachment paths before accepting the draft.
       if (modified || !editingDraft) feedback.addElement(sessionId, element, editingDraft);
@@ -973,10 +999,10 @@
             {#if picking && commentAvailable}
               {#key tool}<PreviewDrawing {tool} style={layout.style} scale={layout.scale} place={inspect} {hover} cancel={() => tell(false)} />{/key}
             {/if}
-            {#if capturing}
-              <div class="comment-layer" style={layout.style}><DrawnMark mark={capturing} rect={capturing}/></div>
+            {#if capturing?.overlay}
+              <div class="comment-layer" style={layout.style}><DrawnMark mark={capturing.overlay} rect={capturing.overlay}/></div>
             {/if}
-            {#if (commentRects.length || (picked && mark && bounds)) && !preparing}
+            {#if (commentRects.length || (picked && bounds)) && !preparing}
               <div class="comment-layer" class:drawing-active={picking && (tool === "comment" || tool === "text")} style={layout.style} style:opacity={capturing ? 0 : undefined}>
                 {#if editingLabel && mark && labelPosition}
                   <div class="label-entry" style:font-size={(mark.fontSize ?? labelFontSize) + "px"}
@@ -998,7 +1024,10 @@
                       }}></textarea>
                     {#if saveError}<span class="label-error" role="alert">{saveError}</span>{/if}
                   </div>
-                {:else if picked && mark && bounds && !editingDraft}<DrawnMark {mark} rect={bounds}/>{/if}
+                {:else if picked && bounds && !editingDraft}
+                  {#if mark}<DrawnMark {mark} rect={bounds}/>
+                  {:else}<div class="comment-border focused" style:left={bounds.x + "px"} style:top={bounds.y + "px"} style:width={bounds.w + "px"} style:height={bounds.h + "px"}></div>{/if}
+                {/if}
                 {#each commentRects as r,i (r.number)}
                   {@const draft = drafts[r.number - 1]}
                   {@const moved = pendingEdit?.previous === draft ? pendingEdit?.mark : undefined}
@@ -1105,8 +1134,12 @@
               {:else}<p class="region-targets">No fully enclosed elements</p>{/if}
             {/if}
             <textarea id={commentId} rows="3" maxlength="2000" placeholder="What should change? Paste or drop images here." aria-label="Element comment" bind:value={note}></textarea>
-            {#if images.length}
+            {#if screenshot || images.length}
               <ul class="comment-images" aria-label="Attached images">
+                {#if screenshot}
+                  <li><Icon name="image" size={14}/><span>Selected section screenshot</span>
+                    <Button icon size="xs" aria-label="Remove section screenshot" onclick={() => screenshot = undefined}><Icon name="x" size={12}/></Button></li>
+                {/if}
                 {#each images as im, i (im.id)}
                   <li>
                     {#if im.thumb}<img src={im.thumb} alt={"Image " + (i + 1)}/>{/if}

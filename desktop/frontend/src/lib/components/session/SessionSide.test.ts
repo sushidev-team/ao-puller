@@ -461,10 +461,14 @@ it('revives the original agent when its preview outlives it', async () => {
   } finally { revive.mockRestore(); }
 });
 
-it('attaches pasted and dropped images to the selected element, and keeps failed copies removable', async () => {
+it('sends the selected section screenshot with its DOM reference, note and additional images', async () => {
   const url = 'http://localhost:3000', origin = 'http://preview.localhost:5555', root = '/scratch/session';
   const id = freshSession({ devUrls: [url], worktree: '/checkout', attachmentRoot: root });
   const first = root + '/.lola/images/paste-aaaa.png', second = root + '/.lola/images/paste-bbbb.jpg';
+  const section = root + '/.lola/images/paste-cccc.jpg';
+  const snapshot = vi.fn().mockResolvedValue('section-jpeg');
+  vi.stubGlobal('webkit', { messageHandlers: { lolaAnnotationSnapshot: { postMessage: snapshot } } });
+  vi.mocked(PreviewService.SaveAnnotationImage).mockResolvedValueOnce(section);
   const thumb = 'data:image/jpeg;base64,AA';
   vi.mocked(PreviewService.Open).mockResolvedValue(origin);
   let finish!: () => void;
@@ -484,7 +488,13 @@ it('attaches pasted and dropped images to the selected element, and keeps failed
     await say({ type: 'ready', documentId: 'one' });
     await fireEvent.click(screen.getByRole('button', { name: 'Comment on element' }));
     await say({ type: 'mode', picking: true });
-    await say({ type: 'pick', selector: '#picked', url: origin });
+    vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 800, 600));
+    await fireEvent.click(screen.getByRole('button', { name: 'Place preview annotation' }));
+    await say({ type: 'pick', documentId: 'one', selector: '#picked', url: origin, html: '<section id="picked">Brands</section>',
+      text: 'Brands', rect: { x: 20, y: -10, w: 300, h: 110 } });
+    expect(snapshot).toHaveBeenCalledExactlyOnceWith({ x: 120, y: 50, w: 300, h: 100, viewport: innerWidth });
+    expect(PreviewService.SaveAnnotationImage).toHaveBeenCalledWith(root, 'section-jpeg');
+    await screen.findByText('Selected section screenshot');
     const dialog = screen.getByRole('dialog', { name: 'Element comment' });
     const field = within(dialog).getByRole('textbox'), send = within(dialog).getByRole('button', {name:'Save'});
     await fireEvent.paste(field, { clipboardData: { getData: () => '', items: [{type:'image/png'}] } });
@@ -503,10 +513,48 @@ it('attaches pasted and dropped images to the selected element, and keeps failed
     await fireEvent.click(send);
     await fireEvent.click(screen.getByRole('button', {name:'Send feedback (1)'}));
     expect(DaemonService.SendFeedback).toHaveBeenCalledWith({
-      session: id, comments: [], note: '', elements: [expect.objectContaining({ selector: '#picked', note: ['Match this design', first, second].join('\n') })],
+      session: id, comments: [], note: '', elements: [expect.objectContaining({ selector: '#picked', text: 'Brands', html: '<section id="picked">Brands</section>',
+        note: ['Match this design', 'Selected section screenshot at comment time:', section, first, second].join('\n') })],
     });
     expect(ssh.view(id).sentThumbs.get(first)).toBe(thumb);
-  } finally { preview.close(); refresh.mockRestore(); }
+  } finally { preview.close(); refresh.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+it('drops a screenshot from a previous page and lets a comment through if capture fails', async () => {
+  const url = 'http://localhost:3000', origin = 'http://preview.localhost:5555';
+  const id = freshSession({ devUrls: [url], worktree: '/checkout' });
+  let finish!: (jpg: string) => void;
+  const snapshot = vi.fn().mockImplementationOnce(() => new Promise<string>(resolve => { finish = resolve; }))
+    .mockRejectedValueOnce(new Error('capture unavailable'));
+  vi.stubGlobal('webkit', { messageHandlers: { lolaAnnotationSnapshot: { postMessage: snapshot } } });
+  vi.mocked(PreviewService.Open).mockResolvedValue(origin);
+  const save = vi.mocked(PreviewService.SaveAnnotationImage).mockClear();
+  render(SessionPreview, { inline: { sessionId: id, url } });
+  try {
+    const frame = await screen.findByLabelText('Preview of localhost:3000') as HTMLIFrameElement;
+    vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 20, 500, 300));
+    const say = (documentId: string, data: object) => fireEvent(window, new MessageEvent('message', {
+      source: frame.contentWindow, origin, data: { source: 'lola-preview', documentId, ...data },
+    }));
+    const pick = async (doc: string) => {
+      await say(doc, { type: 'ready' });
+      await fireEvent.click(screen.getByRole('button', {name:'Comment on element'}));
+      await say(doc, { type: 'mode', picking:true });
+      await fireEvent.click(screen.getByRole('button', {name:'Place preview annotation'}));
+      await say(doc, { type: 'pick', selector: '#' + doc, url: origin, rect: {x:0,y:10,w:150,h:50} });
+    };
+    await pick('first');
+    expect(snapshot).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog', {name:'Element comment'})).toBeNull();
+    await say('second', { type: 'ready' });
+    finish('obsolete');
+    await pick('second');
+    await fireEvent.input(await screen.findByRole('textbox', {name:'Element comment'}), {target:{value:'Reduce the gap'}});
+    await fireEvent.click(screen.getByRole('button', {name:'Save'}));
+    expect(snapshot).toHaveBeenCalledTimes(2);
+    expect(save).not.toHaveBeenCalled();
+    expect(feedback.elementsFor(id)).toEqual([expect.objectContaining({selector:'#second', note:'Reduce the gap', screenshot:undefined})]);
+  } finally { feedback.clear(id); vi.unstubAllGlobals(); }
 });
 
 it('shows dev page loading through proxy startup, document navigation and a failed reload', async () => {
@@ -763,7 +811,8 @@ it('edits a staged label inline and sends its revised text alongside the drawing
   const snapshot = vi.fn().mockResolvedValue('marked-image');
   const path = '/w/.lola/images/paste-0123456789abcdef.jpg';
   vi.stubGlobal('webkit', {messageHandlers:{lolaAnnotationSnapshot:{postMessage:snapshot}}});
-  vi.mocked(PreviewService.SaveAnnotationImage).mockResolvedValueOnce(path);
+  const regionPath = '/w/.lola/images/paste-1111111111111111.jpg';
+  vi.mocked(PreviewService.SaveAnnotationImage).mockResolvedValueOnce(path).mockResolvedValueOnce(regionPath);
   vi.mocked(PreviewService.Open).mockResolvedValue(origin);
   vi.mocked(DaemonService.SendFeedback).mockResolvedValueOnce({ queued: true } as never);
   const refresh = vi.spyOn(store, 'refresh').mockResolvedValue();
@@ -781,7 +830,9 @@ it('edits a staged label inline and sends its revised text alongside the drawing
     const place = async (name: string) => {
       await fireEvent.click(button(name));
       await say({type:'mode', picking:true});
-      await fireEvent.click(button('Place preview annotation')); // Keyboard placement.
+      const surface = button('Place preview annotation');
+      Object.defineProperties(surface, {clientWidth: {value: 800}, clientHeight: {value: 600}});
+      await fireEvent.click(surface); // Keyboard placement at the visible center.
       const arrow = name === 'Draw arrow' ? {tail:'5.1 PPH 1 Projektvorbereitung', tip:'iframe#proposal', embedded:true} : undefined;
       await say({type:'pick', selector:arrow ? 'iframe#proposal' : '#delivery', arrow, url:origin, rect:{x:0,y:0,w:50,h:50}});
       await say({type:'mode', picking:false});
@@ -818,7 +869,7 @@ it('edits a staged label inline and sends its revised text alongside the drawing
     expect(DaemonService.SendFeedback).toHaveBeenLastCalledWith(expect.objectContaining({
       session:id, elements:[
         expect.objectContaining({selector:'iframe#proposal', annotation:expect.stringContaining('Arrow starts at: 5.1 PPH 1 Projektvorbereitung\nArrow points to: iframe#proposal'), note:expect.stringContaining(path)}),
-        expect.objectContaining({annotation:expect.stringContaining('Rectangle at')}),
+        expect.objectContaining({annotation:expect.stringContaining('Rectangle at'), note:expect.stringContaining(regionPath)}),
         expect.objectContaining({selector:':root', annotation:expect.stringContaining('Position anchor: #delivery\nLabel: Delivery options'), note:'Delivery options'}),
       ],
     }));
