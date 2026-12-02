@@ -444,6 +444,73 @@ func TestPreviewCommentAddedDuringDeliveryStaysQueued(t *testing.T) {
 	}
 }
 
+func TestStopDeliversPreviewAfterComposerRedrawWithTerminalAttached(t *testing.T) {
+	d, seams, pane, s := gateDaemon(t)
+	ctx := context.Background()
+	pane.attached, pane.pane = true, gateWork
+	for _, note := range []string{"Check the dot", "Remove the gap"} {
+		data, err := d.handleFeedback(ctx, protocol.FeedbackArgs{
+			Session: s.ID, Elements: []protocol.FeedbackElement{{Selector: "h1", Note: note}},
+		})
+		if err != nil || !data.Queued {
+			t.Fatalf("submit %q while working: %+v, %v", note, data, err)
+		}
+	}
+	// The Stop hook can arrive before the first capture sees the resting prompt.
+	reads := 0
+	d.paneVisible = func(context.Context, string) (string, error) {
+		reads++
+		if reads == 1 {
+			return gateWork, nil
+		}
+		return gateRest, nil
+	}
+	d.handleHookEvent(protocol.Request{Cmd: "hookEvent", Session: s.ID, Event: "stop"})
+	d.connWg.Wait()
+	calls := seams.sendCalls()
+	if len(calls) != 1 || !strings.Contains(calls[0].text, "Check the dot") || !strings.Contains(calls[0].text, "Remove the gap") {
+		t.Fatalf("expected one send containing both queued comments, got %+v", calls)
+	}
+	view, err := d.handleSessionTimeline(protocol.SessionTimelineArgs{Session: s.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivered := 0
+	for _, item := range view.Items {
+		if item.Human != nil && item.Human.Origin == protocol.SSHHumanPreview && item.Human.Delivered {
+			delivered++
+		}
+	}
+	if delivered != 2 {
+		t.Fatalf("got %d delivered preview receipts, want 2", delivered)
+	}
+}
+
+func TestAttachedPreviewWaitsForTerminalDraftAndStopHold(t *testing.T) {
+	d, seams, pane, s := gateDaemon(t)
+	ctx := context.Background()
+	pane.attached, pane.pane = true, gateDraft
+	data, err := d.handleFeedback(ctx, protocol.FeedbackArgs{
+		Session: s.ID, Elements: []protocol.FeedbackElement{{Selector: "h1", Note: "Fix the heading"}},
+	})
+	if err != nil || !data.Queued {
+		t.Fatalf("submit with a terminal draft: %+v, %v", data, err)
+	}
+	// Stop arrives between proof and claim.
+	d.paneVisible = func(context.Context, string) (string, error) {
+		d.sessions.Update(s.ID, func(cur *session.Session) bool {
+			cur.StopHoldUntil = time.Now().Add(time.Minute)
+			return true
+		})
+		return gateRest, nil
+	}
+	d.flushReviewHandoffs(ctx, s.ID)
+	cur, _ := d.sessions.Get(s.ID)
+	if len(seams.sendCalls()) != 0 || len(cur.PendingFeedbackItems) != 1 || cur.PendingFeedback == "" {
+		t.Fatal("preview was sent or lost while held")
+	}
+}
+
 func TestFeedbackPageLabel(t *testing.T) {
 	text, err := renderFeedbackElement(protocol.FeedbackElement{
 		Selector: ":root", Note: "Review this heading", Annotation: "Text label at (40, 60)",

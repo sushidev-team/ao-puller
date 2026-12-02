@@ -882,10 +882,23 @@ func (d *Daemon) flushHandoffsOnStop(id string) {
 		// the hook reply, which lands long before a send-keys can finish. Queued
 		// notices (plan verdicts, Linear replies) go first; one typed message per
 		// resting prompt, so a delivered notice leaves the hand-off for later.
-		if d.flushAgentNotices(context.Background(), id) {
+		ctx := context.Background()
+		if d.flushAgentNotices(ctx, id) || d.flushReviewHandoffs(ctx, id) {
 			return
 		}
-		d.flushReviewHandoffs(context.Background(), id)
+		// Stop runs before the agent finishes redrawing its composer. Give queued
+		// Conversation input a short chance to land before the next observer tick.
+		for _, delay := range []time.Duration{250 * time.Millisecond, time.Second} {
+			s, ok := d.sessions.Get(id)
+			if !ok || (len(s.PendingFeedbackItems) == 0 && s.PendingSSH == "") ||
+				s.QueueHeld || time.Now().Before(s.StopHoldUntil) {
+				return
+			}
+			time.Sleep(delay)
+			if d.deliverFeedback(ctx, id) || d.deliverSSHQueue(ctx, id) {
+				return
+			}
+		}
 	}()
 }
 

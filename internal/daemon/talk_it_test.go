@@ -1178,17 +1178,17 @@ func TestTalkITLatePermissionNotification(t *testing.T) {
 	}
 }
 
-// A queued command reaches the resting agent with the same client attached throughout.
-func TestTalkITAttachedTerminalFlushesHumanMessage(t *testing.T) {
-	r := newTalkRig(t)
-	r.waitComposer(protocol.ComposerResting)
+func (r *talkRig) attachTerminal() {
+	t := r.t
+	t.Helper()
 	sock := r.tm.SocketName
 	attach := exec.Command("script", "-q", "/dev/null", "tmux", "-L", sock, "attach", "-t", "="+r.id)
+	attach.Env = append(os.Environ(), "TERM=xterm-256color")
 	stdin, err := attach.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stdin.Close()
+	t.Cleanup(func() { _ = stdin.Close() })
 	if err := attach.Start(); err != nil {
 		t.Skipf("no pty for an attached client: %v", err)
 	}
@@ -1208,6 +1208,13 @@ func TestTalkITAttachedTerminalFlushesHumanMessage(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+// A queued command reaches the resting agent with the same client attached throughout.
+func TestTalkITAttachedTerminalFlushesHumanMessage(t *testing.T) {
+	r := newTalkRig(t)
+	r.waitComposer(protocol.ComposerResting)
+	r.attachTerminal()
 	if got := r.say("work:15"); !got.Delivered {
 		t.Fatalf("a press with a terminal attached: %+v\npane:\n%s", got, r.pane())
 	}
@@ -1218,6 +1225,34 @@ func TestTalkITAttachedTerminalFlushesHumanMessage(t *testing.T) {
 	}
 	if have := r.received(2); have != "/compact" {
 		t.Fatalf("flushed %q", have)
+	}
+	if on, err := r.tm.HasAttachedClient(context.Background(), r.id); err != nil || !on {
+		t.Fatalf("terminal after delivery: attached=%v err=%v", on, err)
+	}
+}
+
+func TestTalkITAttachedTerminalFlushesPreviewComments(t *testing.T) {
+	r := newTalkRig(t)
+	r.waitComposer(protocol.ComposerResting)
+	r.attachTerminal()
+	if got := r.say("work:15"); !got.Delivered {
+		t.Fatalf("start turn: %+v", got)
+	}
+	r.waitComposer(protocol.ComposerWorking)
+	for _, note := range []string{"Check the dot", "Remove the gap"} {
+		got, err := r.d.handleFeedback(context.Background(), protocol.FeedbackArgs{
+			Session: r.id, Elements: []protocol.FeedbackElement{{Selector: "h1", Note: note}},
+		})
+		if err != nil || !got.Queued {
+			t.Fatalf("submit %q: %+v, %v", note, got, err)
+		}
+	}
+	r.waitFor("preview feedback while Conversation is polling", func() bool {
+		r.state()
+		return r.receivedCount() >= 2
+	})
+	if have := r.received(2); !strings.Contains(have, "Check the dot") || !strings.Contains(have, "Remove the gap") {
+		t.Fatalf("agent received %q", have)
 	}
 	if on, err := r.tm.HasAttachedClient(context.Background(), r.id); err != nil || !on {
 		t.Fatalf("terminal after delivery: attached=%v err=%v", on, err)

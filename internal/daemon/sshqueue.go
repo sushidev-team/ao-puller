@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sushidev-team/lola/internal/agent"
 	"github.com/sushidev-team/lola/internal/protocol"
 	"github.com/sushidev-team/lola/internal/session"
 	"github.com/sushidev-team/lola/internal/sshstore"
@@ -130,9 +129,6 @@ func (d *Daemon) deliverSSHQueue(ctx context.Context, id string) bool {
 	// Check the current batch again at claim time: a recall or inbox pickup during
 	// the pane read can leave only daemon nudges, which require a detached terminal.
 	humanBatch := func(s session.Session) bool {
-		if s.PendingSSH == "" || !agent.Caps(agent.Parse(s.Agent)).Send {
-			return false
-		}
 		var human bool
 		store.View(func(st *sshstore.State) {
 			batch := st.NextBatch()
@@ -140,15 +136,7 @@ func (d *Daemon) deliverSSHQueue(ctx context.Context, id string) bool {
 		})
 		return human
 	}
-	q := queuedText{}
-	if s, ok := d.sessions.Get(id); ok && humanBatch(s) {
-		q.lock = d.lockHumanPrompt
-		q.admit = func(cur session.Session) bool {
-			return !cur.QueueHeld && !time.Now().Before(cur.StopHoldUntil) &&
-				handoffDeliverable(cur) && humanBatch(cur)
-		}
-	}
-	return d.deliverSSH(ctx, id, store, q)
+	return d.deliverSSH(ctx, id, store, queuedText{humanBatch: humanBatch})
 }
 
 // deliverSSH is deliverSSHQueue with a caller's choice of lock. PendingSSH is the head batch,

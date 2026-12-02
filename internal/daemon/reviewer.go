@@ -1064,21 +1064,21 @@ func (d *Daemon) deferHandoff(id string, k provKind, stash string) {
 // pass's one delivery: a person waited for it, and a review provider's findings
 // will still be there next cycle. A queued project broadcast (broadcast.go) is
 // the same kind of human message and comes right after it.
-func (d *Daemon) flushReviewHandoffs(ctx context.Context, id string) {
+func (d *Daemon) flushReviewHandoffs(ctx context.Context, id string) bool {
 	if d.deliverFeedback(ctx, id) || d.deliverBroadcast(ctx, id) || d.deliverSSHQueue(ctx, id) {
-		return
+		return true
 	}
 	// A stack session's hand-offs are stashed per app lane; still ONE
 	// delivery per pass, since every lane types into the same prompt.
 	if s, ok := d.sessions.Get(id); ok && s.Stack && s.Lane == "" {
 		for _, a := range s.Apps {
 			if d.flushHandoffsOf(ctx, session.LaneID(id, a.Name)) {
-				return
+				return true
 			}
 		}
-		return
+		return false
 	}
-	d.flushHandoffsOf(ctx, id)
+	return d.flushHandoffsOf(ctx, id)
 }
 
 // flushHandoffsOf delivers at most one pending provider hand-off of the

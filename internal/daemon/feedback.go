@@ -32,6 +32,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sushidev-team/lola/internal/agent"
 	"github.com/sushidev-team/lola/internal/config"
 	"github.com/sushidev-team/lola/internal/gitdiff"
 	"github.com/sushidev-team/lola/internal/preview"
@@ -222,12 +223,13 @@ func (d *Daemon) handleFeedback(ctx context.Context, a protocol.FeedbackArgs) (p
 // leaves the queue untouched for a later attempt.
 func (d *Daemon) deliverFeedback(ctx context.Context, id string) bool {
 	return d.deliverQueued(ctx, id, queuedText{
-		name:  "feedback",
-		field: func(s *session.Session) *string { return &s.PendingFeedback },
-		wrap:  feedbackMessage,
-		done:  "delivered the human's feedback to the agent",
-		items: func(s *session.Session) *[]string { return &s.PendingFeedbackItems },
-		label: feedbackLabel,
+		name:       "feedback",
+		field:      func(s *session.Session) *string { return &s.PendingFeedback },
+		wrap:       feedbackMessage,
+		done:       "delivered the human's feedback to the agent",
+		items:      func(s *session.Session) *[]string { return &s.PendingFeedbackItems },
+		label:      feedbackLabel,
+		humanBatch: func(s session.Session) bool { return len(s.PendingFeedbackItems) > 0 },
 	})
 }
 
@@ -254,9 +256,16 @@ type queuedText struct {
 	// The defaults are lockAutomationPrompt and handoffDeliverable.
 	lock  func(ctx context.Context, s session.Session) (unlock func(), why string)
 	admit func(s session.Session) bool
+	// humanBatch identifies queued Conversation submissions that may use an
+	// attached terminal once its composer rests. Rechecked when claiming the text.
+	humanBatch func(session.Session) bool
 	// refused hears why a send with its own lock did not go. Empty means the session
 	// was not even a candidate.
 	refused func(why string)
+}
+
+func (q queuedText) canUseAttachedPrompt(s session.Session) bool {
+	return q.humanBatch != nil && agent.Caps(agent.Parse(s.Agent)).Send && q.humanBatch(s)
 }
 
 // deliverQueued types one queue into the session's pane when the agent is
@@ -264,11 +273,18 @@ type queuedText struct {
 // queue untouched for a later attempt; a failed send re-queues the text, since
 // it exists nowhere else.
 func (d *Daemon) deliverQueued(ctx context.Context, id string, q queuedText) bool {
+	s, ok := d.sessions.Get(id)
+	if ok && *q.field(&s) != "" && q.canUseAttachedPrompt(s) {
+		q.lock = d.lockHumanPrompt
+		q.admit = func(cur session.Session) bool {
+			return !cur.QueueHeld && !time.Now().Before(cur.StopHoldUntil) &&
+				handoffDeliverable(cur) && q.canUseAttachedPrompt(cur)
+		}
+	}
 	admit := q.admit
 	if admit == nil {
 		admit = handoffDeliverable
 	}
-	s, ok := d.sessions.Get(id)
 	if !ok || *q.field(&s) == "" || s.TmuxName == "" || !admit(s) {
 		if q.refused != nil {
 			q.refused("")
