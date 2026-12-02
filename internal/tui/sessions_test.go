@@ -391,6 +391,10 @@ func TestSessionsKillConfirmAndSend(t *testing.T) {
 	if strings.Contains(v, "force") || strings.Contains(v, "--force") {
 		t.Errorf("the TUI must never offer a force path:\n%s", v)
 	}
+	m.sessions.data.Sessions = append(m.sessions.data.Sessions, protocol.SessionInfo{ID: "tab", AgentTabParent: "s1"})
+	if msg := m.cockpitMessage(); !strings.Contains(msg, "closes all Conversation tabs + removes worktree") {
+		t.Errorf("confirmation must cover the owner's tabs: %s", msg)
+	}
 
 	// "y" confirms: the confirmation closes and a kill command is dispatched.
 	_, cmd := m.Update(keyMsg("y"))

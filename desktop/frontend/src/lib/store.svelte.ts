@@ -953,6 +953,8 @@ class Store {
     const s = this.sessionById(id);
     const label = s ? s.issue || s.id.slice(0, 8) : id;
     const direct = s?.location === "ssh";
+    const tabsNote = this.sessions.some(tab => tab.agentTabParent === id)
+      ? "Closing this session also closes all its Conversation tabs. " : "";
     // Tearing a session down closes its ssh connections too, and what they started
     // may outlive them. Say so on the one dialog that does it.
     const sshRan = s?.ssh?.connections?.some((c) => c.state !== "closed" && (c.commandsRun ?? 0) > 0);
@@ -975,7 +977,7 @@ class Store {
       title: worktreePath ? (followup?.branch ? "Remove worktree and branch?" : "Remove worktree?") : direct ? "End session?" : s?.location ? "Close session?" : "Kill session?",
       subject: worktreePath ? (s?.issue ? `${s.issue}${s.title ? ` — ${s.title}` : ""}` : s?.title || id) : s?.title ? `${label} — ${s.title}` : label,
       body: "",
-      detail: (worktreePath ? `Stops the session and removes its worktree and owned branches.${followup?.branch ? ` Also deletes local branch ${followup.branch} if Git allows it.` : ""} Unpushed commits may be lost. Remote branches are kept.${s?.stack ? ` This removes the entire stack, including: ${(s.apps ?? []).map(app => app.worktree || app.name).join(", ")}.` : ""}` : direct ? "This closes its connections and its agent. The command record stays on disk for 14 days in ~/.lola/state/ssh/." :
+      detail: tabsNote + (worktreePath ? `Stops the session and removes its worktree and owned branches.${followup?.branch ? ` Also deletes local branch ${followup.branch} if Git allows it.` : ""} Unpushed commits may be lost. Remote branches are kept.${s?.stack ? ` This removes the entire stack, including: ${(s.apps ?? []).map(app => app.worktree || app.name).join(", ")}.` : ""}` : direct ? "This closes its connections and its agent. The command record stays on disk for 14 days in ~/.lola/state/ssh/." :
         s?.location ? "Close stops the session and its terminals. The directory and all files are preserved." :
         "Kill stops its agent and removes the worktree — unpushed work is lost. Stop keeps the worktree so the session can be revived.") + sshNote,
       confirmLabel: worktreePath ? "Remove" : direct ? "End session" : s?.location ? "Close session" : "Kill",

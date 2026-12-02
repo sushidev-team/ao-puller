@@ -103,6 +103,18 @@ beforeEach(() => {
 });
 
 describe("destructive actions ask first", () => {
+  it("explains that closing the parent closes its Conversation tabs", () => {
+    store.sessions = [{ id: "parent" }, { id: "tab", agentTabParent: "parent", location: "agent-tab" }] as never;
+    store.askKill("parent");
+    expect(confirm.request?.detail).toContain("closes all its Conversation tabs");
+    confirm.cancel();
+    expect(Kill).not.toHaveBeenCalled();
+    store.askKill("tab");
+    expect(confirm.request?.detail).not.toContain("closes all its Conversation tabs");
+    confirm.accept();
+    expect(Kill).toHaveBeenCalledExactlyOnceWith("tab", false, false);
+  });
+
   it("runs explicit borrowed-branch cleanup only after confirmed successful removal", async () => {
     store.sessions = [{id:"managed",worktree:"/managed"} as never];
     const onRemoved = vi.fn();

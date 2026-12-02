@@ -134,7 +134,7 @@ func (s *DaemonService) RemoveEndedWorktree(session, path string, force bool) (p
 // keepWorktree stops the agent only and leaves the worktree for a later revive.
 func (s *DaemonService) Kill(session string, force, keepWorktree bool) (protocol.KillData, error) {
 	var d protocol.KillData
-	err := call(protocol.Request{Cmd: "kill", Session: session, Force: force, KeepWorktree: keepWorktree}, shortTimeout, &d)
+	err := call(protocol.Request{Cmd: "kill", Session: session, Force: force, KeepWorktree: keepWorktree}, longTimeout, &d)
 	return d, err
 }
 

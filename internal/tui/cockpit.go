@@ -890,20 +890,31 @@ func (m *rootModel) cockpitMessage() string {
 	switch {
 	case s.confirmKill:
 		label := s.killTarget
+		location := ""
+		killDetail := "stops agent"
 		if s.data != nil {
 			for i := range s.data.Sessions {
-				if info := s.data.Sessions[i]; info.ID == s.killTarget && info.Issue != "" {
-					label = info.Issue
-					break
+				info := &s.data.Sessions[i]
+				if info.ID == s.killTarget {
+					location = info.Location
+					if info.Issue != "" {
+						label = info.Issue
+					}
+				}
+				if info.AgentTabParent == s.killTarget {
+					killDetail = "closes all Conversation tabs"
 				}
 			}
 		}
 		// A direct ssh session has no worktree worth naming, but it does leave a record.
-		if si := s.byID(s.killTarget); si != nil && si.Location == "ssh" {
+		if location == "ssh" {
 			return warnText.Render(fmt.Sprintf("end %s? y ends it (y/n)", label)) +
 				faintText.Render(" The command record stays on disk for 14 days in ~/.lola/state/ssh/.")
 		}
-		return warnText.Render(fmt.Sprintf("kill %s? y stops agent + removes worktree · s stops agent, keeps worktree (y/s/n)", label))
+		if location != "" {
+			return warnText.Render(fmt.Sprintf("close %s? y %s + keeps files · s stops agent, keeps session (y/s/n)", label, killDetail))
+		}
+		return warnText.Render(fmt.Sprintf("kill %s? y %s + removes worktree · s stops agent, keeps worktree (y/s/n)", label, killDetail))
 	case s.confirmFreePort:
 		return warnText.Render(fmt.Sprintf(
 			"kill the process holding :%d (pid %d) and restart the dev processes? (y/n)", s.freePort, s.freePID))

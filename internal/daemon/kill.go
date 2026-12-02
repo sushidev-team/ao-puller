@@ -29,13 +29,9 @@ const killExecTimeout = 30 * time.Second
 // inspection, the store entry is marked "dead", and the caller is told to
 // rerun with --force.
 //
-// Concurrency: this does NOT hold d.mu across the tmux/git execs — those can
-// take seconds and would stall every other socket request and tick snapshot.
-// It is safe without a per-poll tick lock because the store's Update/Delete are
-// atomic under the store mutex and the worktree removal is idempotent (a second
-// concurrent kill of the same session finds the tmux session and worktree
-// already gone and no-ops). Sessions carry no poll name, so there is no owning
-// tick mutex to reuse; the store atomicity is the serialization point.
+// The owner's lifecycle lock prevents new agent tabs from opening during
+// removal. Take each tab's lock in turn so a concurrent close or revive
+// finishes before the shared checkout is released.
 func (d *Daemon) handleKill(ctx context.Context, sessionID string, force, keepWorktree bool) (protocol.KillData, error) {
 	if sessionID == "" {
 		return protocol.KillData{}, errors.New("session id required")
@@ -43,14 +39,34 @@ func (d *Daemon) handleKill(ctx context.Context, sessionID string, force, keepWo
 	lock := d.ckptLock(sessionID)
 	lock.Lock()
 	defer lock.Unlock()
-	if !keepWorktree && d.hasAgentTabs(sessionID) {
-		return protocol.KillData{}, errAgentTabsOpen
-	}
 	s, ok := d.sessions.Get(sessionID)
 	if !ok {
 		return protocol.KillData{}, fmt.Errorf("unknown session %s", sessionID)
 	}
 
+	if !keepWorktree && s.AgentTabParent == "" {
+		for _, tab := range d.sessions.Snapshot() {
+			if tab.AgentTabParent != s.ID {
+				continue
+			}
+			tabLock := d.ckptLock(tab.ID)
+			tabLock.Lock()
+			current, exists := d.sessions.Get(tab.ID)
+			var err error
+			if exists {
+				_, err = d.killLocked(ctx, current, false, false)
+			}
+			tabLock.Unlock()
+			if err != nil {
+				return protocol.KillData{}, fmt.Errorf("close agent tab %s: %w", tab.ID, err)
+			}
+		}
+	}
+	return d.killLocked(ctx, s, force, keepWorktree)
+}
+
+// killLocked tears down a single session while its lifecycle lock is held.
+func (d *Daemon) killLocked(ctx context.Context, s session.Session, force, keepWorktree bool) (protocol.KillData, error) {
 	d.mu.Lock()
 	nat := d.native
 	p := d.cfg.ProjectByName(s.Project)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -44,9 +45,6 @@ func TestAgentTabsShareCheckoutAndCloseIndependently(t *testing.T) {
 			t.Fatal(tab)
 		}
 	}
-	if _, err := d.handleKill(ctx, owner.ID, true, false); !errors.Is(err, errAgentTabsOpen) || len(nat.kills) != 0 {
-		t.Fatalf("owner removal: %v, kills %v", err, nat.kills)
-	}
 	if _, err := d.handleKill(ctx, first.SessionID, false, false); err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +69,50 @@ func TestAgentTabsShareCheckoutAndCloseIndependently(t *testing.T) {
 	tab, ok := d.sessions.Get(inherited.SessionID)
 	if !ok || tab.Sandbox != "" || tab.Worktree != dir || binary != owner.Agent {
 		t.Fatalf("expected host agent %s in %s, got binary %s, tab %+v", owner.Agent, dir, binary, tab)
+	}
+
+	unrelated := session.Session{ID: "other", Project: owner.Project, Worktree: dir}
+	d.sessions.Upsert(unrelated)
+	result, err := d.handleKill(ctx, owner.ID, false, false)
+	if err != nil || !result.Removed {
+		t.Fatalf("kill owner: %+v, %v", result, err)
+	}
+	calls := nat.killCalls()
+	if len(calls) != 4 || calls[3] != (nativeKillCall{id: owner.ID, removeWorktree: true}) {
+		t.Fatalf("expected the owner to be removed last: %+v", calls)
+	}
+	for _, id := range []string{second.SessionID, inherited.SessionID} {
+		if !slices.Contains(calls[1:3], nativeKillCall{id: id, removeWorktree: true}) {
+			t.Fatalf("agent tab %s was not closed: %+v", id, calls)
+		}
+	}
+	if remaining := d.sessions.Snapshot(); len(remaining) != 1 || remaining[0].ID != unrelated.ID {
+		t.Fatalf("remaining sessions: %+v", remaining)
+	}
+}
+
+func TestKillOwnerRetriesFailedAgentTabBeforeRemovingCheckout(t *testing.T) {
+	nat := &fakeNative{killErr: errors.New("tab still running")}
+	d := newTestDaemon(t, nativeTestConfig(nativePoll("p1")), &linear.Fake{}, nat)
+	owner := nativeSess("FE-1", "working")
+	tab := session.Session{ID: "tab", Project: owner.Project, Kind: session.KindLocal, AgentTabParent: owner.ID}
+	d.sessions.Upsert(owner)
+	d.sessions.Upsert(tab)
+
+	if _, err := d.handleKill(t.Context(), owner.ID, true, false); !errors.Is(err, nat.killErr) {
+		t.Fatalf("kill owner: %v", err)
+	}
+	closeTab := nativeKillCall{id: tab.ID, removeWorktree: true}
+	if calls := nat.killCalls(); !slices.Equal(calls, []nativeKillCall{closeTab}) || len(d.sessions.Snapshot()) != 2 {
+		t.Fatalf("failed tab shutdown must keep both sessions: %+v", calls)
+	}
+	nat.killErr = nil
+	if _, err := d.handleKill(t.Context(), owner.ID, true, false); err != nil {
+		t.Fatal(err)
+	}
+	want := []nativeKillCall{closeTab, closeTab, {id: owner.ID, removeWorktree: true, force: true}}
+	if calls := nat.killCalls(); !slices.Equal(calls, want) || len(d.sessions.Snapshot()) != 0 {
+		t.Fatalf("retry: got %+v, want %+v", calls, want)
 	}
 }
 
