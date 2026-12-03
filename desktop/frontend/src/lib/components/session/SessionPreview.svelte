@@ -888,6 +888,7 @@
     if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
       e.preventDefault(); e.stopPropagation();
       if (e.key === "Escape") closeComment();
+      else if (e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey) sendAnnotations();
       else saveComment();
     }
   }
@@ -1102,7 +1103,8 @@
           <div class="batch-actions">
           <Button size="sm" variant="bare" disabled={feedback.isSending(req.sessionId)} title="Clear this session’s preview feedback" onclick={confirmClear}>Clear all</Button>
           <Button size="md" variant="bare" class="preview-send" disabled={!batchCount || !!pendingEdit || !!pendingMark || (!!picked && !readyToSave)} loading={feedback.isSending(req.sessionId)}
-            title="Send all preview annotations for this session" onclick={sendAnnotations}>
+            title={picked && !editingLabel ? "Send all preview annotations for this session · ⌘⇧Enter" : "Send all preview annotations for this session"}
+            aria-keyshortcuts={picked && !editingLabel ? "Meta+Shift+Enter" : undefined} onclick={sendAnnotations}>
             <Icon name="send" size={14}/>{batchCount ? `Send feedback (${batchCount})` : "Send feedback"}
           </Button>
           </div>
@@ -1155,7 +1157,7 @@
                 <Button size="xs" onclick={() => confirmDiscard = false}>Keep editing</Button>
                 <Button size="xs" variant="danger" onclick={() => finishComment()}>Discard</Button>
               {/if}
-              <Button variant="primary" size="sm" disabled={!readyToSave || !canComment} aria-keyshortcuts="Meta+Enter Control+Enter" onclick={() => saveComment()}><Icon name="check" size={14} />{editingDraft && !modified ? "Done" : "Save"}</Button>
+              <Button variant="primary" size="sm" disabled={!readyToSave || !canComment} title="Save comment · ⌘Enter" aria-keyshortcuts="Meta+Enter Control+Enter" onclick={() => saveComment()}><Icon name="check" size={14} />{editingDraft && !modified ? "Done" : "Save"}</Button>
             </div>
             {#if saveError}<p role="status" class="mt-2 text-xs text-warn">{saveError}</p>{/if}
           </div>

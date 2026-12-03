@@ -404,12 +404,20 @@ it('starts a shell’s agent on Send and retains newer drafts and unrelated revi
     const note = screen.getByRole('textbox', { name: 'Element comment' });
     await fireEvent.input(note, { target: { value: 'Change title' } });
     const calls = vi.mocked(DaemonService.SendFeedback).mock.calls.length;
-    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await fireEvent.keyDown(note, { key: 'Enter', metaKey: true });
     expect(DaemonService.SendFeedback).toHaveBeenCalledTimes(calls);
     expect(launch).not.toHaveBeenCalled();
     feedback.setNote(id, 'Separate code review');
-    feedback.addElement(id, {url: url + '/settings', reviewKey: 'settings-review', selector: '#second', note: 'Also fix spacing'});
-    await fireEvent.click(await screen.findByRole('button', { name: 'Send feedback (2)' }));
+    await say({ type: 'mode', picking: false });
+    await fireEvent.click(picker);
+    await say({ type: 'mode', picking: true });
+    await say({ type: 'pick', selector: '#second', url: origin + '/settings' });
+    const second = screen.getByRole('textbox', { name: 'Element comment' });
+    await fireEvent.keyDown(second, { key: 'Enter', metaKey: true, shiftKey: true });
+    expect(launch).not.toHaveBeenCalled();
+    expect(second).toHaveFocus();
+    await fireEvent.input(second, { target: { value: 'Also fix spacing' } });
+    await fireEvent.keyDown(second, { key: 'Enter', metaKey: true, shiftKey: true });
     expect(launch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ location: 'agent-tab', parentSession: id, project: 'web' }));
     await waitFor(() => expect(DaemonService.SendFeedback).toHaveBeenCalledWith({
       session: 'new-agent', comments: [], note: '', elements: [
