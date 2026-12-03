@@ -30,7 +30,7 @@
   import ProjectGitDiff from './ProjectGitDiff.svelte';
   import GitAvatar from './GitAvatar.svelte';
   import { projectGitState, type ProjectGitState } from '$lib/projectgit.svelte';
-  import { folderFirstFiles, unstagedFiles, workingGraphConnection, worktreeChanges, type GitWorktree, commitGraph, defaultBranchTip, graphColor, graphPath, branchesByCommit, branchTree, type BranchNode, GRAPH_LANE_WIDTH, GRAPH_NODE_X, selectCommits, type GitArea, type GitDiffFile, type GitFile, type GitRef, type GitRemote } from '$lib/projectgit';
+  import { changeCounts, folderFirstFiles, unstagedFiles, workingGraphConnection, worktreeChanges, type GitWorktree, commitGraph, defaultBranchTip, graphColor, graphPath, branchesByCommit, branchTree, type BranchNode, GRAPH_LANE_WIDTH, GRAPH_NODE_X, selectCommits, type GitArea, type GitDiffFile, type GitFile, type GitRef, type GitRemote } from '$lib/projectgit';
   import { agoPhrase, exactTime } from '$lib/time';
 
   let { project, heading, actions, windowInset = false, active = true }: { project: string; heading?: Snippet; actions?: Snippet; windowInset?: boolean; active?: boolean } = $props();
@@ -306,16 +306,8 @@
   const peekTree = $derived(peekPath ? data?.worktrees.find(tree => tree.path === peekPath) : undefined);
   const view = $derived(peek ?? git);
   const initialLoading = $derived(!data && !git.error);
-  const workingCounts = $derived.by(() => {
-    const counts = { added: 0, modified: 0, deleted: 0, conflicts: 0 };
-    for (const file of data?.files ?? []) {
-      if (file.conflict) counts.conflicts++;
-      else if (file.untracked || file.index === 'A') counts.added++;
-      else if (file.index === 'D' || file.worktree === 'D') counts.deleted++;
-      else counts.modified++;
-    }
-    return counts;
-  });
+  const workingCounts = $derived(changeCounts(data?.files ?? []));
+  const worktrees = $derived(git.worktrees);
   const namedRefs = $derived(data?.refs.filter(branch => branch.name !== 'HEAD' && !(branch.remote && branch.name.endsWith('/HEAD'))) ?? []);
   const localRefs = $derived(namedRefs.filter(branch => !branch.remote));
   const remoteRefs = $derived(namedRefs.filter(branch => branch.remote));
@@ -333,7 +325,7 @@
     const status = sectionFilters.remote.status;
     return remoteMatch(branch.name, status === 'tracked' ? tracked : status === 'untracked' ? !tracked : true);
   }));
-  const filteredWorktrees = $derived((data?.worktrees ?? []).filter(tree => {
+  const filteredWorktrees = $derived(worktrees.filter(tree => {
     const status = sectionFilters.worktrees.status;
     return worktreeMatch(`${tree.branch} ${tree.path}`, status === 'current' ? tree.path === data?.path : status === 'other' ? tree.path !== data?.path : status === 'locked' ? tree.locked : status === 'unlocked' ? !tree.locked : true);
   }));
@@ -352,7 +344,7 @@
   const workingConnection = $derived(!query.trim() && data?.files.length ? workingGraphConnection(graph, data.head) : null);
   const workingX = $derived(GRAPH_NODE_X + (workingConnection?.lane ?? 0) * GRAPH_LANE_WIDTH);
   // Work in progress in the other checkouts, drawn above the commit each sits on.
-  const otherChanges = $derived(query.trim() || !data ? new Map() as ReturnType<typeof worktreeChanges> : worktreeChanges(graph, data.worktrees, data.path, workingConnection));
+  const otherChanges = $derived(query.trim() || !data ? new Map() as ReturnType<typeof worktreeChanges> : worktreeChanges(graph, worktrees, data.path, workingConnection));
   const otherChangeLanes = $derived(Math.max(-1, ...[...otherChanges.values()].flat().map(change => change.lane)));
   const graphWidth = $derived(Math.max(64, workingConnection ? workingX + GRAPH_LANE_WIDTH : 0, otherChangeLanes >= 0 ? GRAPH_NODE_X + (otherChangeLanes + 1) * GRAPH_LANE_WIDTH : 0, ...graph.map(row => row.width * GRAPH_LANE_WIDTH + GRAPH_NODE_X)));
   const branchHistory = $derived(branchesByCommit(commits, namedRefs));

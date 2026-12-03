@@ -204,6 +204,37 @@ describe('Project Git workspace', () => {
     expect(api.Snapshot).toHaveBeenCalledWith(project, '', '', 200);
     expect(screen.getByRole('group', {name:'Worktree feature'})).toBeVisible();
   });
+  it.each([false, true])('updates the graph and sidebar with the discard result before the next poll (staged file remains: %s)', async keepStaged => {
+    const active = snapshot();
+    const tree = active.worktrees[1];
+    const [staged, untracked] = active.files;
+    const remaining = keepStaged ? [staged] : [];
+    Object.assign(tree, { changes: remaining.length + 1, modified: remaining.length, added: 1 });
+    const other = snapshot({ path: tree.path, branch: tree.branch, head: tree.head, files: [...remaining, untracked] });
+    api.Snapshot.mockImplementation(async (_project: string, worktree: string) => worktree === tree.path ? other : active);
+    api.PrepareDiscard.mockResolvedValue({ token: 'reviewed', tracked: [], untracked: [untracked.path] });
+    api.DiscardUnstaged.mockImplementation(async () => { other.files = remaining; });
+    await open();
+    const changeRow = /Worktree changes on feature,/;
+    await fireEvent.click(screen.getByRole('button', { name: changeRow }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Discard all unstaged changes' }));
+    await waitFor(() => expect(confirm.request?.title).toBe('Discard unstaged changes?'));
+    confirm.accept();
+    expect(await screen.findByText('No unstaged changes.')).toBeVisible();
+    const rail = within(screen.getByRole('region', { name: 'Worktrees' }));
+    if (keepStaged) {
+      const row = screen.getByRole('button', { name: /Worktree changes on feature, 1 file,/ });
+      expect(within(row).getByTitle('1 modified files')).toBeVisible();
+      expect(rail.getByTitle('1 uncommitted file')).toBeVisible();
+    } else {
+      expect(screen.queryByRole('button', { name: changeRow })).toBeNull();
+      expect(rail.queryByTitle(/uncommitted file/)).toBeNull();
+    }
+    await fireEvent.click(screen.getByRole('button', { name: "Back to this checkout's changes" }));
+    expect(rail.queryByTitle(`${remaining.length + 1} uncommitted ${keepStaged ? 'files' : 'file'}`)).toBeNull();
+    await refreshRepository();
+    expect(await screen.findByRole('button', { name: new RegExp(`Worktree changes on feature, ${remaining.length + 1} files?,`) })).toBeVisible();
+  });
   it('shows work in progress of another worktree above its commit, split by kind', async () => {
     const data = snapshot();
     Object.assign(data.worktrees[1], { changes: 6, modified: 3, added: 2, deleted: 1 });

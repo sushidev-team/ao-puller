@@ -58,6 +58,17 @@ export function folderFirstFiles<T extends { path: string }>(files: T[]): T[] {
   });
 }
 
+export function changeCounts(files: GitFile[]) {
+  const counts = { changes: files.length, added: 0, modified: 0, deleted: 0, conflicts: 0 };
+  for (const file of files) {
+    if (file.conflict) counts.conflicts++;
+    else if (file.untracked || file.index === 'A') counts.added++;
+    else if (file.index === 'D' || file.worktree === 'D') counts.deleted++;
+    else counts.modified++;
+  }
+  return counts;
+}
+
 export function stagedFiles(files: GitFile[]): GitFile[] {
   return files.filter(f => !f.conflict && !f.untracked && f.index !== ' ' && f.index !== '?' && !!f.index);
 }
