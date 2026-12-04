@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { tooltip } from './tooltip';
+import { installTitleTooltips, tooltip } from './tooltip';
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); document.body.replaceChildren(); });
 it('limits pointer previews to one cell while preserving keyboard access on the row', () => {
   vi.useFakeTimers();
@@ -132,4 +132,75 @@ it('anchors pointer previews near the latest pointer position and keeps keyboard
   tip = document.querySelector<HTMLElement>('[role=tooltip]')!;
   expect(tip.style.left).toBe('112px');
   action.destroy();
+});
+
+it('styles dynamic title hints from nested icons and keeps their accessible name through dismissal', async () => {
+  vi.useFakeTimers();
+  const stop = installTitleTooltips(document.body);
+  const button = document.createElement('button');
+  const icon = document.createElement('span');
+  button.title = 'Pin session';
+  button.setAttribute('aria-describedby', 'shortcut');
+  button.append(icon);
+  document.body.append(button);
+  try {
+    icon.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+    expect(button.title).toBe('');
+    expect(button.getAttribute('aria-label')).toBe('Pin session');
+    button.title = 'Unpin session';
+    await Promise.resolve();
+    vi.advanceTimersByTime(300);
+    const tip = document.querySelector('[role=tooltip]')!;
+    expect(tip.textContent).toBe('Unpin session');
+    expect(button.getAttribute('aria-describedby')).toBe(`shortcut ${tip.id}`);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(button.getAttribute('aria-describedby')).toBe('shortcut');
+    expect(button.title).toBe('');
+    icon.dispatchEvent(new MouseEvent('pointerout', { bubbles: true }));
+    button.dispatchEvent(new MouseEvent('mouseleave'));
+    expect(button.title).toBe('Unpin session');
+    expect(button.hasAttribute('aria-label')).toBe(false);
+    button.focus();
+    vi.advanceTimersByTime(300);
+    expect(document.querySelector('[role=tooltip]')?.textContent).toBe('Unpin session');
+    button.remove();
+    await Promise.resolve();
+    expect(document.querySelector('[role=tooltip]')).toBeNull();
+  } finally { stop(); }
+});
+
+it('honors a cleared title even when the pointer leaves during the same update', () => {
+  vi.useFakeTimers();
+  const stop = installTitleTooltips(document.body);
+  const button = document.createElement('button');
+  button.title = 'Working';
+  document.body.append(button);
+  try {
+    button.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+    button.title = '';
+    button.dispatchEvent(new MouseEvent('pointerout', { bubbles: true }));
+    vi.advanceTimersByTime(500);
+    expect(button.title).toBe('');
+    expect(button.hasAttribute('aria-label')).toBe(false);
+    expect(document.querySelector('[role=tooltip]')).toBeNull();
+  } finally { stop(); }
+});
+
+it('lets a rich trigger own its preview inside a titled row', () => {
+  vi.useFakeTimers();
+  const stop = installTitleTooltips(document.body);
+  const row = document.createElement('div'), button = document.createElement('button');
+  row.title = 'Row hint';
+  row.append(button);
+  document.body.append(row);
+  const action = tooltip(button, { heading: 'Your request', text: 'Review the changes' });
+  try {
+    button.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+    button.dispatchEvent(new MouseEvent('mouseenter'));
+    vi.advanceTimersByTime(301);
+    expect(row.title).toBe('');
+    expect(document.querySelectorAll('[role=tooltip]')).toHaveLength(1);
+    expect(document.querySelector('.cv-tooltip-heading')?.textContent).toBe('Your request');
+  } finally { action.destroy(); stop(); }
+  expect(row.title).toBe('Row hint');
 });

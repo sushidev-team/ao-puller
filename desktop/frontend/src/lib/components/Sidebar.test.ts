@@ -3,8 +3,29 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import Sidebar from "./Sidebar.svelte";
 import { nav } from "$lib/nav.svelte";
 import { store } from "$lib/store.svelte";
+import { updates } from "$lib/update.svelte";
 
 const project = { name: "lola", label: "Lola", path: "/r/lola", repo: "o/lola", kind: "repo" };
+
+describe("Sidebar build identity", () => {
+  afterEach(() => {
+    cleanup();
+    updates.version = "";
+    updates.info = null;
+  });
+
+  it.each([
+    { version: "dev", dev: true },
+    { version: "0.2.7", dev: false },
+  ])("shows the appropriate controls for $version", ({ version, dev }) => {
+    updates.version = version;
+    updates.info = { currentVersion: version, latestVersion: "0.2.8", available: true } as typeof updates.info;
+    render(Sidebar);
+    expect(!!screen.queryByText("Dev")).toBe(dev);
+    expect(!!screen.queryByRole("button", { name: "Update" })).toBe(!dev);
+    expect(screen.queryByText("vdev")).toBeNull();
+  });
+});
 
 describe("Sidebar workspace switch", () => {
   beforeEach(() => {

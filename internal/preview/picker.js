@@ -1,4 +1,4 @@
-(function () {
+(function (native) {
   if (window.__lolaPreview) return;
   window.__lolaPreview = true;
   var SRC = "lola-preview";
@@ -12,7 +12,10 @@
 
   function post(msg) {
     msg.source = SRC;
-    try { window.parent.postMessage(msg, "*"); } catch (e) {}
+    try {
+      if (native) native.post(msg);
+      else window.parent.postMessage(msg, "*");
+    } catch (e) {}
   }
 
   function esc(s) {
@@ -526,8 +529,34 @@
   }
   var closeDebugger = function () {}, cancelDebugPick = function () {};
   window.addEventListener("pagehide", function () { closeDebugger(); });
-  window.addEventListener("message", function (e) {
-    if (e.source !== window.parent || !e.data || e.data.target !== SRC) return;
+  // The host paints a snapshot underneath translucent annotation controls.
+  // Request another image only while those controls cover a changing page.
+  var stopBackdrop = null;
+  function watchBackdrop(on) {
+    if (stopBackdrop) stopBackdrop();
+    if (!on) return;
+    var timer = 0;
+    function dirty() {
+      if (!timer) timer = setTimeout(function () {
+        timer = 0;
+        post({ type: "backdrop-change", documentId: documentId });
+      }, 120);
+    }
+    var changes = new MutationObserver(dirty);
+    changes.observe(document.documentElement, {subtree:true, childList:true, attributes:true, characterData:true});
+    var events = ["scroll", "resize", "input", "load", "timeupdate", "transitionend", "animationend"];
+    events.forEach(function (name) { window.addEventListener(name, dirty, true); });
+    stopBackdrop = function () {
+      changes.disconnect();
+      events.forEach(function (name) { window.removeEventListener(name, dirty, true); });
+      clearTimeout(timer);
+      stopBackdrop = null;
+    };
+    dirty();
+  }
+  function receive(e) {
+    if (!e.data || e.data.target !== SRC) return;
+    if (native && e.data.type === "watch-backdrop") { watchBackdrop(e.data.on); return; }
     // Only Lola's desktop origin can acquire a console for this frame.
     // The document-bound port carries replies privately, including after navigation.
     if (e.data.type === "debug-connect" && e.data.documentId === documentId &&
@@ -592,7 +621,9 @@
         post({ type: "prepared", url: location.href, found: r.found, waited: r.waited, failed: r.failed });
       }, function (err) { failed("preparing the page threw: " + String(err && err.message || err).slice(0, 120)); });
     }
-  });
+  }
+  if (native) native.listen(function (data) { receive({ data: data }); });
+  else window.addEventListener("message", function (e) { if (e.source === window.parent) receive(e); });
 
   announce();
-})();
+})(typeof lolaNativePage === "undefined" ? null : lolaNativePage);

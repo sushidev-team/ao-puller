@@ -1,17 +1,17 @@
 <script lang="ts">
-  // One turn on its rail. Older ones fold to one row, the ask and the answer's first words, and mount
+  // One chronological turn. Older ones fold to the ask and the answer's first words, and mount
   // no rows, and an off-screen one becomes a placeholder of its measured height. What a person opened
   // lives on the feed and the view, not in here, so nothing is lost when this stops rendering its rows.
   import { store } from "$lib/store.svelte";
   import { agentName } from "$lib/ssh";
+  import { tooltip } from "$lib/tooltip";
   import { feed } from "$lib/feed.svelte";
   import { ssh } from "$lib/ssh.svelte";
-  import { answerRowId, foldLabel, railKind, turnAsk, turnFiles, turnParts, workLabel, type StoryRow as StoryRowData, type Turn } from "$lib/turns";
-  import { answerBlocks, plainInline } from "$lib/answerblocks";
+  import { answerRowId, foldLabel, turnAsk, turnFiles, turnParts, workLabel, type StoryRow as StoryRowData, type Turn } from "$lib/turns";
+  import { plainInline } from "$lib/answerblocks";
   import { clockTime } from "$lib/ssh";
   import Chevron from "../Chevron.svelte";
   import Icon from "../Icon.svelte";
-  import RailMark from "./RailMark.svelte";
   import StoryRow from "./StoryRow.svelte";
   import CatchUp from "./CatchUp.svelte";
   import ActivityLog from "./ActivityLog.svelte";
@@ -90,8 +90,7 @@
       for (const part of shown) if (part.kind === "row") f.standing.add(part.row.id);
     });
   });
-  // buildStory ends a turn at every message, so a person's row can only ever open one. Their words
-  // leave the agent's column and sit on their own side, and everything else stays in order.
+  // A human message can only open a turn.
   const person = $derived.by(() => {
     const first = parts[0];
     return first?.kind === "row" && (first.row.kind === "you" || first.row.kind === "terminal") ? first.row : undefined;
@@ -108,10 +107,31 @@
   });
   // Join only adjacent answer + receipt; intervening events keep their chronology.
   const joinedReceipt = $derived(!!receipt && !!answerId && turn.rows.at(-2)?.id === answerId);
-  const agentParts = $derived(parts.filter((p) => !(p.kind === "row" && (p.row === person || p.row === receipt))));
+  const agentParts = $derived.by(() => {
+    const visible = parts.filter(p => !(p.kind === "row" && (p.row === person || p.row === receipt)));
+    // In a finished turn the work stack is evidence for the answer. Move only that
+    // adjacent pair; leave interruptions, failures and catch-up boundaries in order.
+    const index = visible.findIndex(p => p.kind === "row" && p.row.id === answerId);
+    const work = visible[index - 1];
+    if (work?.kind === "work" && !work.failed && !work.rows.some(r => r.id === catchUpRow) && answerId !== catchUpRow) {
+      [visible[index - 1], visible[index]] = [visible[index], work];
+    }
+    return visible;
+  });
   const opener = $derived(agentParts[0]?.kind === "row" && (agentParts[0].row.kind === "origin" || (agentParts[0].row.kind === "moment" && agentParts[0].row.item.system?.kind === "handoff")) ? agentParts[0].row : undefined);
   const files = $derived(receipt ? turnFiles(turn.rows) : undefined);
-  const personClock = $derived(person && !Number.isNaN(person.at) ? clockTime(new Date(person.at).toISOString()) : "");
+  // Anchor long stretches of activity to the clock without adding metadata to every call.
+  const timedRows = $derived.by(() => {
+    const ids = new Set<string>();
+    let last = person?.at || (answerId ? turn.rows[0]?.at : 0) || 0;
+    for (const row of turn.rows) {
+      if (row.at > 0 && (!last || row.at - last >= 5 * 60_000)) {
+        ids.add(row.id);
+        last = row.at;
+      }
+    }
+    return ids;
+  });
   // Keep chronology while grouping each progress note with the work that follows it.
   function workSteps(rows: StoryRowData[]) {
     const groups: StoryRowData[][] = [];
@@ -121,7 +141,6 @@
     }
     return groups;
   }
-  const leads = (row: StoryRowData) => row.kind === "prose" && answerBlocks(row.text)[0]?.kind === "lead";
   // A cursor or a jump landing inside a fold opens it for good, or the row it names is not there.
   $effect(() => {
     if (!cursor) return;
@@ -134,32 +153,41 @@
   });
 </script>
 
+{#snippet timestamp(at: number)}
+  {#if Number.isFinite(at) && at > 0}
+    {@const date = new Date(at)}
+    <time class="cv-time" datetime={date.toISOString()} title={date.toLocaleString()}>{clockTime(date.toISOString())}</time>
+  {/if}
+{/snippet}
+
 {#snippet rowBody(row: StoryRowData, nested = false)}
     <div
       data-row={row.id}
       data-kind={row.kind}
       class="-mx-2 scroll-mt-2 rounded-sm px-2 {row.id === answerId ? 'cv-result' : ''} {fresh?.(row.id) ? 'ssh-fade-in' : ''} {cursor === row.id ? 'bg-sel/30' : ''}"
     >
-      <StoryRow active={live && row.id === turn.rows.at(-1)?.id} {sessionId} {row} {chars} {showHost} {nested} role={row.id === answerId ? "answer" : "narration"} {latest} files={row.kind === "receipt" ? files : undefined} />
+      <StoryRow active={live && row.id === turn.rows.at(-1)?.id} {sessionId} {row} {chars} {showHost} {nested} role={row.id === answerId ? "answer" : "narration"} {latest} showReceiptClock={!(joinedReceipt && row === receipt)} files={row.kind === "receipt" ? files : undefined} />
     </div>
 {/snippet}
 
 {#snippet rowView(row: StoryRowData, nested = false, gap = row.gap)}
   {#if row.id === catchUpRow}<div class="py-4"><CatchUp words={catchUpWords} /></div>{/if}
-  <div class="relative" style="margin-top:{gap}px">
-    {#if !nested}<RailMark kind={railKind(row, answerId, view.filter)} lead={leads(row)} />{/if}
-    {#if row.id === answerId && replyTo}
-      {@const { id, quote } = replyTo}
-      <button
-        type="button"
-        class="mb-1 flex min-h-7 max-w-full items-center gap-2 rounded-sm px-2 text-left text-sm text-ink-2 hover:bg-sel/30 hover:text-ink"
-        aria-label={`Jump to your message: ${quote}`}
-        onclick={() => view.jump = { block: `item:${id}`, n: (view.jump?.n ?? 0) + 1 }}
-      >
-        <Icon name="undo-2" size={13} class="text-info" />
-        <span class="shrink-0 font-medium text-info">You</span>
-        <span class="truncate">{quote}</span>
-      </button>
+  <div class="relative" class:cv-answer-surface={row.id === answerId} style="margin-top:{gap}px">
+    {#if row.id === answerId}
+      <div class="cv-speaker cv-answer-byline" data-agent-speaker>
+        <Icon name="message-square-text" size={14} />
+        <strong>{agentName(session?.agent)}</strong>
+        {@render timestamp(row.at || receipt?.at || 0)}
+        {#if replyTo}
+          {@const { id, quote } = replyTo}
+          <button type="button" class="cv-reply-link" aria-label={`Jump to your message: ${quote}`} use:tooltip={{ heading: "Your request", text: quote }}
+            onclick={() => view.jump = { block: `item:${id}`, n: (view.jump?.n ?? 0) + 1 }}>
+            <Icon name="undo-2" size={13} />
+          </button>
+        {/if}
+      </div>
+    {:else if timedRows.has(row.id) && row.kind !== "receipt"}
+      <div class="cv-work-time">{@render timestamp(row.at)}</div>
     {/if}
     {@render rowBody(row, nested)}
   </div>
@@ -174,13 +202,11 @@
   {#if folded && mounted}
     {@const ask = turnAsk(turn)}
     {@const label = foldLabel(turn)}
-    <!-- Only what a person typed goes on their side. A background task that opened a turn is not them. -->
+    <!-- Only a person can supply the request in a folded turn. -->
     {@const theirs = turn.rows[0]?.kind === "you" || turn.rows[0]?.kind === "terminal"}
     {@const did = label && label !== ask ? plainInline(label) : workLabel(turn.rows)}
     <div class="relative">
-      <RailMark kind="folded" />
-      <!-- The row is the control, as in ToolRow. Its receipt's actions are one click away, in the turn.
-           What the agent did on its side and what the person asked on theirs, so position still says who. -->
+      <!-- Opening the whole row also reveals its receipt actions. -->
       <button
         type="button"
         class="cv-fold group -mx-2 min-h-[26px] w-[calc(100%+16px)] items-center rounded-sm px-2 text-left text-sm text-ink-2 hover:bg-sel/30 focus-visible:-outline-offset-1"
@@ -199,21 +225,22 @@
     </div>
   {:else if mounted}
     {#if person && person.id === catchUpRow}<div class="py-4"><CatchUp words={catchUpWords} /></div>{/if}
-    <!-- Person first in the DOM, so reading order stays chronological. Which side and which column is
-         app.css's: one DOM for the wide layout, the short one and the single column. -->
-    <div class="cv-turn relative" class:cv-result-with-footer={joinedReceipt}>
+    <div class="cv-turn relative">
       {#if person}
-        <RailMark kind={railKind(person, answerId, view.filter)} />
         <div class="cv-person">
-          <div class="cv-speaker"><strong>You</strong>{#if person.kind === "terminal"}<span class="cv-source-badge">Terminal</span>{/if}{#if personClock}<time>{personClock}</time>{/if}</div>
+          <div class="cv-speaker">
+            <strong>You</strong>
+            {@render timestamp(person.at)}
+            {#if person.kind === "terminal"}<span class="cv-source-badge">Terminal</span>
+            {:else if person.kind === "you" && person.item.human?.origin === "preview" && !person.item.human.recalled}
+              <span class="cv-message-source">Preview comment · {person.item.human.delivered ? "Delivered" : "Queued"}</span>
+            {/if}
+          </div>
           {@render rowBody(person)}
         </div>
       {/if}
       <div class="cv-agent">
         {#if opener}<div class="mb-4">{@render rowView(opener, false, 0)}</div>{/if}
-        {#if agentParts.length > (opener ? 1 : 0)}
-          <span class="sr-only" data-agent-speaker>{agentName(session?.agent)} response</span>
-        {/if}
         {#each agentParts as part, i (part.kind === "row" ? part.row.id : part.id)}
           <div class="cv-turn-part">
           {#if part.kind === "row" && part.row === opener}
@@ -221,8 +248,9 @@
           {:else if part.kind === "row"}
             {@render rowView(part.row, false, i === 0 ? 0 : part.row.gap)}
           {:else}
-            <div class="cv-work-flat" style="margin-top:{i === 0 ? 0 : part.rows[0].gap}px">
+            <div class="cv-work-flat" style="margin-top:{i === 0 ? 0 : Math.max(12, part.rows[0].gap)}px">
               {#if !f.expanded.has(part.id) && part.rows.some(row => row.id === catchUpRow)}<div class="py-4"><CatchUp words={catchUpWords} /></div>{/if}
+              {#if !f.expanded.has(part.id) && timedRows.has(part.rows[0].id)}<div class="cv-work-time">{@render timestamp(part.rows[0].at)}</div>{/if}
               <ActivityLog {sessionId} id={part.id} rows={part.rows} failed={part.failed}>
               {#each workSteps(part.rows) as step (step[0].id)}
                 <section class="cv-work-step" aria-label="Work log entry">

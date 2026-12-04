@@ -142,6 +142,22 @@ describe("Timeline voices", () => {
 });
 
 describe("Timeline expansion", () => {
+  it("groups completed actions when opening a live turn and keeps the current output in view", async () => {
+    setup([], [
+      tool("a", "read", "config.ts", {}, 1),
+      tool("b", "run", "git status", {}, 2),
+      tool("c", "run", "npm test", { status: "running", preview: "Running tests" }, 3),
+    ], { agentState: "working" });
+    const { container } = render(Timeline, { sessionId: SID });
+    await settle();
+    const group = container.querySelector("[data-work-fold]")!;
+    expect(group).toHaveAttribute("aria-expanded", "false");
+    expect(container.querySelector('[data-row="b"]')).toBeNull();
+    expect(container.querySelector('[data-row="c"]')).toHaveTextContent("Running tests");
+    await fireEvent.click(group);
+    expect(container.querySelector('[data-row="b"]')).toHaveTextContent("git status");
+  });
+
   it("keeps presented commands in place when they finish and the next action arrives", async () => {
     const calls = [tool("a", "run", "first", {}, 1), tool("b", "run", "second", {}, 2), tool("c", "run", "third", { preview: "Old grouped output" }, 3), tool("d", "run", "fourth", { status: "running", preview: "Starting fourth" }, 4)];
     setup([], calls, { agentState: "working" });
@@ -212,7 +228,7 @@ describe("Timeline expansion", () => {
   });
 });
 
-describe("Timeline rail", () => {
+describe("Timeline turns", () => {
   it("reduces forty progress beats to one visual stack while keeping the answer readable", async () => {
     const entries = Array.from({ length: 40 }, (_, i) => [
       text(`note-${i}`, `Checking item ${i}`, i * 2 + 2),
@@ -298,9 +314,31 @@ describe("Timeline rail", () => {
     expect(beat?.className).toContain("text-ink-2");
     expect(answer?.getAttribute("data-role")).toBe("answer");
     expect(answer?.className).toContain("text-prose");
-    expect(container.querySelector("[data-rail]")).not.toBeNull();
-    expect(container.querySelector('[data-rail-mark="answer"]')).not.toBeNull();
-    expect(container.querySelector('[data-rail-mark="receipt"]')).not.toBeNull();
+    expect(container.querySelector("[data-agent-speaker]")).toHaveTextContent("Claude");
+    expect(container.querySelector("[data-receipt]")).toBeInTheDocument();
+  });
+
+  it("leads a completed background turn with its outcome and keeps its handoff outside the evidence", async () => {
+    setup([system("done", "checkpoint", "Done", 9)], [
+      user("event", "Wait for CI completed", 1, { origin: "task" }),
+      tool("read", "run", "cat test-output", { preview: "success" }, 2),
+      text("answer", "CI is green.\n\nThe build completed.\n\n" + "Additional detail. ".repeat(48) + "\n\nPR #473 is mergeable. Left for you: check Slack.", 8),
+    ]);
+    const { container } = render(Timeline, { sessionId: SID });
+    await settle();
+    const answer = container.querySelector(".cv-answer-surface")!;
+    const work = container.querySelector("[data-work-fold]")!;
+    expect(answer.compareDocumentPosition(work) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelectorAll("time")).toHaveLength(1);
+    expect(answer.querySelector(".cv-answer-byline time")).toBeInTheDocument();
+    const handoff = answer.querySelector("[data-reader-action]");
+    expect(handoff?.querySelector("dt")).toHaveTextContent("Left for you");
+    expect(handoff?.querySelector("dd")).toHaveTextContent("check Slack.");
+    expect(handoff?.closest("details")).toBeNull();
+    expect(container.querySelector('[data-row="event"]')).toBeNull();
+    await fireEvent.click(work);
+    expect(container.querySelector('[data-row="event"]')).toHaveTextContent("Wait for CI completed");
+    expect(container.querySelector('[data-row="read"]')).toHaveTextContent("cat test-output");
   });
 
   it("quotes the turn's question and jumps back to it across intervening work", async () => {
@@ -314,7 +352,13 @@ describe("Timeline rail", () => {
     const source = container.querySelector('[data-row="ask"]')!;
     const scroll = vi.spyOn(source, "scrollIntoView");
     geometry(log(), { scrollHeight: 1600, clientHeight: 400, scrollTop: 1200 });
-    await fireEvent.click(screen.getByRole("button", { name: `Jump to your message: ${question}` }));
+    const reply = screen.getByRole("button", { name: `Jump to your message: ${question}` });
+    expect(reply).not.toHaveAttribute("title");
+    await fireEvent.focusIn(reply);
+    const preview = await screen.findByRole("tooltip");
+    expect(preview.querySelector(".cv-tooltip-heading")).toHaveTextContent("Your request");
+    expect(preview.querySelector(".cv-tooltip-body")).toHaveTextContent(question);
+    await fireEvent.click(reply);
     await settle();
     expect(scroll).toHaveBeenCalled();
     expect(view.cursor).toBe("ask");
@@ -395,8 +439,16 @@ describe("Timeline rail", () => {
     expect(detail.textContent).toContain("The preview now waits for its styles.");
   });
 
+  it("reads a short unstructured answer in full", async () => {
+    setup([], [text("answer", "Updated the step numbers.\n\nThey now use 16px.\n\nThe font and color are unchanged.", 1)]);
+    const { container } = render(Timeline, { sessionId: SID });
+    await settle();
+    expect(container.querySelector(".cv-answer-section")).toBeNull();
+    expect(container.querySelector(".cv-result")).toHaveTextContent("The font and color are unchanged.");
+  });
+
   it("folds the remainder of a long unstructured response without dropping its text", async () => {
-    setup([], [text("answer", "The update is ready.\n\nOpening context.\n\nMore implementation detail.\n\nFinal supporting detail.", 1)]);
+    setup([], [text("answer", "The update is ready.\n\nOpening context.\n\n" + "More implementation detail. ".repeat(30) + "\n\nFinal supporting detail.", 1)]);
     const { container } = render(Timeline, { sessionId: SID });
     await settle();
     const detail = container.querySelector("details") as HTMLDetailsElement;
@@ -461,18 +513,17 @@ describe("Timeline rail", () => {
     expect(container.querySelector("[data-lola-instruction]")).toBeNull();
   });
 
-  it("the rail is one line for the whole story, even a turn of one row", async () => {
-    setup([human("h1", "ask", 1), system("s1", "checkpoint", "Done", 3, { seq: 1 }), human("h2", "again", 5)], [text("x1", "only this", 2)]);
+  it("timestamps the request and spaces out time markers during long-running work", async () => {
+    setup([human("h1", "Inspect the build", 1)], [
+      text("note", "Checking.", 3),
+      tool("t1", "run", "build", { status: "running" }, 302),
+      tool("t2", "run", "lint", { status: "running" }, 305),
+    ], { agentState: "working" });
     const { container } = render(Timeline, { sessionId: SID });
     await settle();
-    expect(container.querySelectorAll("[data-rail]")).toHaveLength(1);
-  });
-
-  it("an empty story draws no rail", async () => {
-    setup([], []);
-    const { container } = render(Timeline, { sessionId: SID });
-    await settle();
-    expect(container.querySelector("[data-rail]")).toBeNull();
+    expect(container.querySelector(".cv-person time[datetime]")).toBeInTheDocument();
+    expect(container.querySelectorAll(".cv-work-time time")).toHaveLength(1);
+    expect(container.querySelector(".cv-work-time time")).toHaveAttribute("datetime", tool("t1", "run", "build", {}, 302).at);
   });
 
   it("the person comes first in the DOM, on their own side, and only the agent's rows are in its column", async () => {
@@ -585,7 +636,7 @@ describe("Timeline rail", () => {
     expect(container.querySelector('[data-row="t2"] [data-tool="read"]')).not.toBeNull();
   });
 
-  it("a settled failure keeps its word without the colour, and one at the tail takes it with a red tick", async () => {
+  it("a settled failure keeps its word without the colour, and one at the tail highlights the failure", async () => {
     setup([], [tool("t1", "run", "make", { status: "error", preview: "boom" }, 1), text("x1", "fixed it", 2), tool("t2", "run", "vet", { status: "error", preview: "bang" }, 3)]);
     const { container } = render(Timeline, { sessionId: SID });
     await settle();
@@ -595,7 +646,6 @@ describe("Timeline rail", () => {
     expect(first.querySelector("[data-preview]")).toBeNull();
     expect(second.querySelector(".text-bad")).not.toBeNull();
     expect(second.querySelector("[data-preview]")).toBeNull();
-    expect(container.querySelectorAll('[data-rail-mark="tick-bad"]')).toHaveLength(1);
   });
 
   it("a sent image's path reads as a number beside a tile, while the record keeps the path", async () => {
@@ -641,7 +691,6 @@ describe("Timeline rail", () => {
     expect(folds).toHaveLength(4);
     expect(folds[1].style.marginTop).toBe("4px");
     expect(folds[0].textContent).toContain("+1 −0 in 1 file");
-    expect(container.querySelector('[data-rail-mark="folded"]')).not.toBeNull();
     expect(container.querySelector("[data-turn-fold] ~ [data-receipt]")).toBeNull();
   });
 

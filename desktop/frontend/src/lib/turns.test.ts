@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { activitySummary, buildStory, keepTurns, catchUp, clampsRow, collapseWork, diffStat, foldLabel, liveVerb, findInStory, fitNames, flatRows, isFolded, isLolaCall, lastLifeIndex, locate, OPEN_TURNS, resolveStatus, shortName, toolStatusWords, type RunRowData, type ToolRowData, turnParts, turnAsk, turnFiles, workSegments, answerRowId, railKind } from "./turns";
+import { activitySummary, buildStory, keepTurns, catchUp, clampsRow, collapseWork, diffStat, foldLabel, liveVerb, findInStory, fitNames, flatRows, isFolded, isLolaCall, lastLifeIndex, locate, OPEN_TURNS, resolveStatus, shortName, toolStatusWords, type RunRowData, type ToolRowData, turnParts, turnAsk, turnFiles, workSegments, answerRowId } from "./turns";
 import { answerShaped } from "./answerblocks";
 
 const T0 = 1_700_000_000_000;
@@ -266,7 +266,7 @@ describe("turns", () => {
     const gap = (kind: string, nth = 0) => rows.filter((r) => r.kind === kind)[nth].gap;
     expect(rows[0].kind).toBe("you");
     expect(gap("tool", 0)).toBe(12);
-    expect(gap("run", 0)).toBe(0);
+    expect(gap("run", 0)).toBe(4);
     expect(gap("prose", 0)).toBe(6);
     expect(gap("prose", 1)).toBe(28);
     expect(gap("receipt")).toBe(10);
@@ -434,7 +434,7 @@ describe("turnParts", () => {
   });
 });
 
-describe("the rail", () => {
+describe("answer presentation", () => {
   const row = (r: Record<string, unknown>) => ({ id: "r", ids: [], gap: 0, at: 0, ...r }) as never;
   it("a beat's size comes from its text, so the last word can change without a reflow", () => {
     expect(answerShaped("I'll read the config first.")).toBe(false);
@@ -449,19 +449,7 @@ describe("the rail", () => {
     expect(answerRowId({ rows, receipt: undefined }, true)).toBe("");
     expect(answerRowId({ rows, receipt: undefined }, false)).toBe("p2");
     expect(answerRowId({ rows, receipt: rows[0] }, true)).toBe("p2");
-  });
-  it("a mark says what a row is, and only an unsettled failure takes the bad tick", () => {
-    expect(railKind(row({ kind: "prose", id: "p" }), "p")).toBe("answer");
-    expect(railKind(row({ kind: "prose", id: "p" }), "")).toBe("narration");
-    expect(railKind(row({ kind: "tool", status: "running" }), "")).toBe("running");
-    expect(railKind(row({ kind: "tool", status: "error" }), "")).toBe("tick-bad");
-    expect(railKind(row({ kind: "tool", status: "error", settled: true }), "")).toBe("tick");
-    expect(railKind(row({ kind: "run", failed: 1 }), "")).toBe("tick-bad");
-    expect(railKind(row({ kind: "run", failed: 1, settled: true }), "")).toBe("tick");
-    expect(railKind(row({ kind: "plate", item: { block: { why: "w" } } }), "")).toBe("plate-why");
-    expect(railKind(row({ kind: "plate", item: { block: { why: "w" } } }), "", "facts")).toBe("plate");
-    expect(railKind(row({ kind: "element", item: { element: { kind: "finding" } } }), "")).toBe("finding");
-    expect(railKind(row({ kind: "moment" }), "")).toBe("none");
+    expect(answerRowId({ rows: [...rows, row({ kind: "tool" })], receipt: undefined }, false)).toBe("");
   });
 });
 

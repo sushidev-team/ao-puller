@@ -155,8 +155,6 @@
   }
 
   /* --- One agent voice: no rail, no gutter, no stacked sheets ------------------------------ */
-  :global([data-phone-desk] [data-conversation] .cv-stream::before),
-  :global([data-phone-desk] [data-conversation] [data-rail-mark]),
   :global([data-phone-desk] [data-conversation] [data-rail-foot] > .absolute),
   :global([data-phone-desk] [data-conversation] .cv-stack-sheet) {
     display: none !important;
@@ -188,10 +186,6 @@
   :global([data-phone-desk] [data-conversation] .cv-activity > .cv-call-group-head) { width: 100%; }
 
   /* --- Transcript rhythm: one agent voice, 24pt between turns ------------------------------- */
-  :global([data-phone-desk] [data-conversation] .cv-result) {
-    /* The shared card padding offsets the summary's negative margins and aligns it with the receipt. */
-    box-shadow: none;
-  }
   :global([data-phone-desk] [data-conversation] .cv-result [data-rich]),
   :global([data-phone-desk] [data-conversation] [data-voice="agent"] [data-rich]) { color: var(--color-ink); }
   :global([data-phone-desk] [data-conversation] [data-turn]) { margin-top: 24px !important; }
@@ -208,6 +202,9 @@
     display: flex;
     flex-direction: column;
     align-items: flex-end;
+    margin-left: auto;
+    padding-inline-start: 0;
+    border-inline-start: 0;
     width: fit-content;
     max-width: 80%;
     margin-bottom: 12px;

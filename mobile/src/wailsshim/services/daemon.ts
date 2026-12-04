@@ -362,6 +362,9 @@ export function BulkProjects(_a: P.BulkProjectsArgs): Promise<P.BulkProjectsData
   return unsupported("DaemonService.BulkProjects", MAC_ONLY);
 }
 
+export function TakeNotificationSession(): Promise<string> {
+  return unsupported("DaemonService.TakeNotificationSession", MAC_ONLY);
+}
 export function WorktreeCleanup(_scan: boolean): Promise<P.WorktreeCleanupData> {
   return unsupported("DaemonService.WorktreeCleanup", MAC_ONLY);
 }
@@ -530,6 +533,7 @@ export const ROUTES: Routes<typeof Gen.DaemonService, "Panes" | "ShellCreate" | 
   BestOfPick: { kind: "fwd", cmd: "bestOfPick" },
   Broadcast: { kind: "fwd", cmd: "broadcast" },
   BulkProjects: { kind: "platform", reason: MAC_ONLY },
+  TakeNotificationSession: { kind: "platform", reason: MAC_ONLY },
   WorktreeCleanup: { kind: "platform", reason: MAC_ONLY },
   RemoveCleanupWorktree: { kind: "platform", reason: MAC_ONLY },
   RemoveEndedWorktree: { kind: "platform", reason: MAC_ONLY },

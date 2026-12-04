@@ -75,7 +75,7 @@ export type StoryRow =
   | PlateFoldRow
   | (RowBase & { kind: "you"; item: SSHTimelineItem })
   | (RowBase & { kind: "terminal"; text: string; truncated: boolean })
-  | (RowBase & { kind: "origin"; text: string; source?: "lola"; label?: string })
+  | (RowBase & { kind: "origin"; text: string; source?: "lola" | "task"; label?: string })
   | (RowBase & { kind: "prose"; text: string; truncated: boolean })
   | (RowBase & { kind: "notice"; text: string })
   | (RowBase & { kind: "plate"; item: SSHTimelineItem })
@@ -399,7 +399,7 @@ function gapBetween(prev: StoryRow | undefined, row: StoryRow): number {
     return prev.kind === "you" || prev.kind === "terminal" ? Math.max(own, 12) : own;
   }
   if (row.kind === "tool" && row.status === "running") return 10;
-  if (WORK.has(row.kind)) return WORK.has(prev.kind) ? 0 : 12;
+  if (WORK.has(row.kind)) return WORK.has(prev.kind) ? 4 : 12;
   if (row.kind === "origin" || row.kind === "notice" || row.kind === "moment") return 6;
   return 12;
 }
@@ -557,7 +557,7 @@ export function buildStory(input: StoryInput): Story {
           if (f.echo) break;
           endTurn();
           if (isLolaReviewInstruction(f.text ?? "")) pushRow({ kind: "origin", id: f.id, ids: [f.id], at, gap: 0, text: f.text ?? "", source: "lola", label: "Review follow-up" });
-          else if (f.origin === "task") pushRow({ kind: "origin", id: f.id, ids: [f.id], at, gap: 0, text: f.text ? `Background task finished · ${firstLine(f.text)}` : "Background task finished" });
+          else if (f.origin === "task") pushRow({ kind: "origin", source: "task", id: f.id, ids: [f.id], at, gap: 0, text: f.text ? `Background task finished · ${firstLine(f.text)}` : "Background task finished" });
           else if (f.origin === "system" || f.origin === "teammate") pushRow({ kind: "origin", id: f.id, ids: [f.id], at, gap: 0, text: f.text ?? "" });
           else pushRow({ kind: "terminal", id: f.id, ids: [f.id], at, gap: 0, text: f.text ?? "", truncated: !!f.truncated });
           break;
@@ -848,7 +848,13 @@ export function turnParts(rows: readonly StoryRow[], keepBeats = KEEP_BEATS, set
     // An active call or unanswered failure must remain visible even in a completed turn.
     const needsAttention = row.kind === "tool" && (row.status === "running" || (i >= last && !row.settled && LOUD.has(row.status))) ||
       row.kind === "run" && (row.items.some(item => item.status === "running") || row.failed > 0 && i >= last && !row.settled);
-    const folds = !standing?.has(row.id) && !needsAttention && (((i < last || settled) && (row.kind === "tool" || row.kind === "run")) || (i < last && row.kind === "prose" && i < standsFrom));
+    // When opening a live turn, compress completed history up to the latest action.
+    // Already-presented rows stay in place while the user watches or inspects them.
+    const pastAction = keepBeats === 0 && i < rows.length - 1;
+    const background = settled && keepBeats === 0 && i < last && row.kind === "origin" && row.source === "task";
+    const pastTool = (i < last || settled || pastAction) && (row.kind === "tool" || row.kind === "run");
+    const pastNote = row.kind === "prose" && i < last && i < standsFrom;
+    const folds = !standing?.has(row.id) && !needsAttention && (background || pastTool || pastNote);
     if (folds) {
       run.push(row);
       return;
@@ -862,41 +868,12 @@ export function turnParts(rows: readonly StoryRow[], keepBeats = KEEP_BEATS, set
 
 /**
  * The prose a turn ends on, once it has ended: its answer. While the agent may still speak, every
- * beat is narration. Only colour and marker follow from this, so nothing moves when it changes.
+ * beat is narration.
  */
 export function answerRowId(turn: Pick<Turn, "rows" | "receipt">, live: boolean): string {
   if (live && !turn.receipt) return "";
-  return turn.rows.findLast((r) => r.kind === "prose")?.id ?? "";
-}
-
-/** The rail's mark for a row. Neutral, static and never a state: see S/RailMark. */
-export type RailKind = "you" | "tick" | "tick-bad" | "narration" | "answer" | "plate" | "plate-why" | "finding" | "element" | "running" | "receipt" | "terminal" | "none";
-
-export function railKind(row: StoryRow, answerId: string, filter: Filter = "everything"): RailKind {
-  switch (row.kind) {
-    case "you":
-      return "you";
-    case "terminal":
-      return "terminal";
-    case "prose":
-      return row.id === answerId ? "answer" : "narration";
-    case "tool":
-      if (row.status === "running") return "running";
-      return row.status === "error" && !row.settled ? "tick-bad" : "tick";
-    case "run":
-      return row.failed > 0 && !row.settled ? "tick-bad" : "tick";
-    case "plate":
-      return row.item.block?.why && filter !== "facts" ? "plate-why" : "plate";
-    case "platefold":
-    case "widget":
-      return "plate";
-    case "element":
-      return row.item.element?.kind === "finding" ? "finding" : "element";
-    case "receipt":
-      return "receipt";
-    default:
-      return "none";
-  }
+  const last = turn.rows.findLast(r => r.kind === "prose" || r.kind === "tool" || r.kind === "run");
+  return last?.kind === "prose" ? last.id : "";
 }
 
 /** Structural equality over the plain objects and arrays a story is built of; anything else by identity. */

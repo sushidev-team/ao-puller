@@ -1221,22 +1221,21 @@ while tables and tool output can use the wider lane. Narrow containers reduce pa
 stack ledger labels. Short containers preserve the footer and scroll the history.
 
 Typography follows the desktop's compact reading scale: 14px/22px prose, 12px/17px
-metadata, 15px section headings, and 16px/24px answer leads. Weight, spacing, speaker
+metadata and 15px section headings. Answer leads stay at the 14px reading size. Weight, spacing, speaker
 labels, and enclosure establish hierarchy rather than oversized text. The native system
 sans is used for reading; monospace is reserved for code and measured values.
 
 - Person first in the DOM and above the reply, with a speaker label and timestamp.
-- Only recorded user messages receive a bubble; transcript-only messages retain their terminal label.
-- Agent identity introduces each expanded turn. Completed turns collapse preceding narration
+- On desktop a short vertical rule groups the request, its author, time and source. Transcript-only requests carry the Terminal label.
+- The agent’s name introduces its answer. The reply arrow jumps to the original request. Completed turns collapse preceding narration
   and tools into a compact Work details disclosure, with failure counts kept visible.
-- Responses have a restrained panel. Supporting sections collapse by heading; headings naming
+- A compact panel groups the answer, its byline and explicit reader actions. An adjacent stack of completed work follows the answer. Supporting sections collapse by heading; headings naming
   risks, failures, questions, confirmation or next steps start open. Headingless long responses
   show the opening and keep the remainder under Full response. No source text is deleted.
 - Search and jumps open containing work groups and response sections before scrolling.
 - Completion summaries wrap their actions; file names align left beneath them.
 - State and controls remain visible in the composer at every width. Long drafts scroll
   after 160px or 30% of the conversation height, whichever is smaller.
-- The timeline rail ends above the footer; no second status copy or side composer.
 
 ### An answer as elements
 
@@ -1274,9 +1273,8 @@ The owner asked for this after using the first build. It replaces the read-only 
 
 The owner asked for a timeline: styled output with smaller text between it for whoever wants to dig. It replaces the rule that nothing in the story carries a marker. Everything here is one layout at every height and width.
 
-- **The rail is one line for the whole story.** A hairline in the column's padding, 16px left of the text edge, drawn by the stream column rather than per turn, so a folded or off-screen turn does not break it. It stops above the tray; the state stays in the composer footer at every width. `--cv-sb` accounts for the scroller's reserved scrollbar width.
-- **A mark names a kind, never a state.** `S/RailMark`, from `railKind`: a ring for what opened a turn, a small dot for narration, a larger one for the answer, an outlined square for a plate or widget, a diamond for a finding, a cap for the receipt, a ring with a static dashed tail for a running call, and a plain tick for a dig line. All neutral, none animated, all hidden from a reader. The only colour is the tick of a failure nothing has answered. State glyphs stay out.
-- **A beat's shape comes from its text, its role from its position.** `answerShaped` (a newline, over 280 characters, or a list, table or fence marker) is what makes prose an answer with elements, and everything else one inline line. On real transcripts that matched 72 of 89 turn-ending answers and 2 of 333 narration beats, from the text alone, and the gap above follows it. `answerRowId` makes the last prose the answer once the turn has a receipt or the agent can no longer speak. That changes only colour and marker, so nothing reflows when a later word arrives.
+- **Time marks the story.** Requests show their local time, with additional timestamps at activity entries at least five minutes apart. A finished reply shows the time beside the speaker. A standalone receipt keeps its time with its status. The scrollbar gutter keeps the centered composer aligned with the transcript.
+- **A beat's role comes from its position.** `answerRowId` makes the last prose the answer once the turn has a receipt or the agent can no longer speak. Earlier prose is commentary. Running tools and unresolved failures retain their own status and output.
 - **A dig line is sans at rest.** `S/DigLine`, past tense, up to three names a verb, then `+N`. A resting wall of mono is what made this read like the shell tab, so mono returns only when someone opens a line. A diff on one is the log's claim and stays neutral.
 - **Six narration beats stay up.** The newest six before the answer. Older ones fold with their work into one dig line, because real turns reach 63 beats, and this is the only way prose folds. Prose with no work beside it stays, since a fold would name nothing. When a beat folds while someone reads above the tail, `holdAnchor` pays the height back, because WKWebView has no overflow-anchor.
 - **A folded turn has two lanes.** What the agent did under its column, what the person asked under theirs, so position still says who. A turn no person opened keeps their lane empty. A run of them sits close, so older turns read as one list. Restore and Fork are one click away, inside the turn. Below 1040px it falls back to one row.

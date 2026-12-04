@@ -12,6 +12,7 @@
   import { toggleGitWorkspace } from "$lib/workspacenav";
   import { openShell, newSessionHere } from "$lib/projectActions";
   import { onMount } from "svelte";
+  import { installTitleTooltips } from "$lib/tooltip";
   import { DaemonService } from "@bindings/desktop";
   import { Events, Window } from "@wailsio/runtime";
   import { store, type SessionInfo } from "$lib/store.svelte";
@@ -79,6 +80,7 @@
   }
 
   onMount(() => {
+    const stopTooltips = installTitleTooltips(document.body);
     store.start();
     const stopNotificationClicks = Events.On("app:notification-click", openNotificationSession);
     void openNotificationSession();
@@ -92,7 +94,7 @@
     // The Session menu's items + their ⌘ accelerators (see installAppMenu). They
     // name an action; the target is the selection, which only the frontend knows.
     Events.On("app:session-action", (e: { data: string }) => sessionAction(e.data));
-    return () => { stopNotificationClicks(); updates.stop(); };
+    return () => { stopNotificationClicks(); stopTooltips(); updates.stop(); };
   });
 
   async function openNotificationSession() {

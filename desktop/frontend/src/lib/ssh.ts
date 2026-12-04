@@ -1228,7 +1228,7 @@ export type RichBlock =
   | { kind: "heading"; text: string }
   | { kind: "ul" | "ol"; items: string[]; /** An item's indented children, by the item's index. */ subs?: Record<number, string[]> }
   | { kind: "code"; text: string; /** What followed the opening fence. */ lang?: string }
-  | { kind: "callout"; tone: CalloutTone; text: string; /** The word it opened with, in a conversation. */ word?: string }
+  | { kind: "callout"; tone: CalloutTone; text: string; /** The word it opened with, in a conversation. */ word?: string; action?: boolean }
   | { kind: "ledger"; rows: LedgerRow[] }
   | { kind: "question"; text: string }
   | { kind: "table"; head: string[]; rows: string[][] }
@@ -1551,7 +1551,7 @@ const WIDGET_CSS =
   `[data-still] *,[data-still] *::before,[data-still] *::after{animation:none!important;transition:none!important}` +
   `[data-background] *,[data-background] *::before,[data-background] *::after{animation-play-state:paused!important}` +
   `.lola-empty{color:var(--faint)}.lola-row{display:flex;justify-content:space-between;gap:12px}.lola-row>span{color:var(--faint)}.lola-row>b{font-weight:500;font-variant-numeric:tabular-nums}` +
-  `.lola-meter{margin:4px 0}.lola-track{height:6px;border-radius:3px;background:var(--edge);overflow:hidden}.lola-fill{height:100%;border-radius:3px;transition:width .3s}.lola-spark{display:block;max-width:100%}`;
+  `.lola-meter{margin:4px 0}.lola-track{height:6px;border-radius:3px;background:var(--edge);overflow:hidden}.lola-fill{height:100%;border-radius:3px}.lola-spark{display:block;max-width:100%}`;
 
 /** The theme as a page sees it, by CSS variable name without the dashes. */
 export function widgetThemeVars(read: (token: string) => string): Record<string, string> {

@@ -1,9 +1,7 @@
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
-  // One row of the story, by what it is. Voice comes from container and type: a plate means lola
-  // witnessed it, a card means you can act on it, and everything else sits on the ground, with only
-  // a neutral mark on the turn's rail beside it. Only a store message gets the you fill, because only
-  // those are the human's words on lola's own record. Everything from the log is the agent's claim.
+  // Store messages, recorded shell commands and agent transcript entries retain
+  // distinct sources even when they share the same reading column.
   import { store } from "$lib/store.svelte";
   import { ssh, sshClock } from "$lib/ssh.svelte";
   import { talk } from "$lib/talk.svelte";
@@ -40,6 +38,7 @@
     nested = false,
     role = "answer",
     latest = false,
+    showReceiptClock = true,
     files,
   }: {
     active?: boolean;
@@ -48,12 +47,13 @@
     chars?: number;
     showHost?: boolean;
     readonly?: boolean;
-    /** Inside an opened line, off the rail: a tool row is a child there rather than a dig line of its own. */
+    /** A tool row inside an expanded action group. */
     nested?: boolean;
     /** What a prose row is doing in its turn. Colour only: its size comes from its text. */
     role?: "answer" | "narration";
     /** The newest turn's receipt keeps its actions out, rather than behind a hover. */
     latest?: boolean;
+    showReceiptClock?: boolean;
     /** What the turn's edits touched, for its receipt. */
     files?: TurnFiles;
   } = $props();
@@ -88,8 +88,6 @@
   {/if}
 {:else if row.kind === "prose"}
   <span class="sr-only">{agent} says</span>
-  <!-- Colour and rail mark change at the stop, and the geometry does not. An answer's body reads a
-       step below its lead, and a beat short enough to be one line carries its role's colour alone. -->
   {#if role === "narration"}
     <aside class="cv-progress-note" aria-label="Agent commentary">
       <Icon name="message-square-text" class="cv-note-icon" />
@@ -137,8 +135,6 @@
     </div>
     {#if h.recalled}
       <p class="mt-1 text-sm text-faint">Recalled</p>
-    {:else if h.origin === "preview"}
-      <p class="mt-1 text-sm text-faint">Preview comment · {h.delivered ? "Delivered" : "Queued"}</p>
     {:else if h.returned}
       <p class="mt-1 flex items-center justify-start gap-2 text-sm text-faint">
         Returned to {agent}'s prompt
@@ -150,8 +146,6 @@
     {/if}
   {/if}
 {:else if row.kind === "terminal"}
-  <!-- On the person's side, because a person typed it, but only the log says so: its label stays and
-       it gets a side line where a message on lola's record gets a fill. -->
   <div class="cv-user-message">
     <span class="sr-only">In terminal</span>
     <div class="text-prose" data-voice="terminal">{@render clamped(row.id, row.text, "text-ink-2", 6)}</div>
@@ -208,5 +202,5 @@
     <span class="h-px bg-edge/60" aria-hidden="true"></span>
   </div>
 {:else if row.kind === "receipt"}
-  <Receipt {sessionId} words={row.words} seq={row.seq} stopped={row.stopped} title={row.title} clock={row.clock} {latest} {files} />
+  <Receipt {sessionId} words={row.words} seq={row.seq} stopped={row.stopped} title={row.title} clock={showReceiptClock ? row.clock : ""} {latest} {files} />
 {/if}

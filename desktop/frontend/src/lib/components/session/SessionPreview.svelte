@@ -1,6 +1,6 @@
 <script module lang="ts">
-  // These are immutable review item IDs. Authentication stays in the proxy's
-  // session-scoped browser cookies. Relaunching Lola starts with a fresh proxy.
+  // These are immutable review item IDs. Authentication stays in the
+  // session's isolated preview storage for the lifetime of the dev origin.
   const verifiedRoutes = new Map<string, string>();
   function rememberRoute(key: string, entryPath: string) {
     if (verifiedRoutes.size >= 128) verifiedRoutes.delete(verifiedRoutes.keys().next().value!);
@@ -9,8 +9,8 @@
 </script>
 
 <script lang="ts">
-  // The session's running app, framed through the daemon-side loopback proxy
-  // (internal/preview), with viewport presets and an element picker. A picked
+  // The session's running app, in a native WebKit page or a proxied iframe,
+  // with viewport presets and an element picker. A picked
   // element plus the human's note goes to the agent as feedback, through the
   // same deferred hand-off gate as diff comments — this component never types
   // into a pane itself.
@@ -22,7 +22,8 @@
   import { store } from "$lib/store.svelte";
   import { confirm } from "$lib/confirm.svelte";
   import { annotationCaption, elementForAgent, feedback, type ElementDraft } from "$lib/feedback.svelte";
-  import { annotationSnapshot } from "$lib/annotationsnapshot";
+  import { NativeSessionPage, nativeSessionAvailable } from "$lib/nativesessionpreview";
+  import { annotationSnapshot, nativeAnnotationSnapshot } from "$lib/annotationsnapshot";
   import "./annotation-editor.css";
   import { devUrlLabel, loginSite } from "$lib/devurl";
   import { DEFAULT_VIEWPORT, PICKER_SOURCE, VIEWPORTS, devPageURL, previewLayout, parsePick, preview, previewIcon, type PickedElement, type PreviewRequest, type OpenPreviewTab, type ViewportId } from "$lib/preview.svelte";
@@ -41,7 +42,14 @@
   const inlinePage = untrack(() => inline);
   const req = $derived(inlinePage ?? tab?.request);
 
-  let frame = $state<HTMLIFrameElement | null>(null);
+  let iframe = $state<HTMLIFrameElement | null>(null);
+  let canvas = $state<HTMLCanvasElement>();
+  let native = $state.raw<NativeSessionPage>();
+  const frame = $derived(canvas ?? iframe);
+  const peer = $derived(native ?? iframe?.contentWindow);
+  $effect(() => {
+    if (native && canvas && surface && stage && active) return native.place(surface, stage, canvas);
+  });
   let src = $state("");
   let loadingPage = $state(false);
   const frameOrigin = $derived(src ? new URL(src).origin : "");
@@ -108,11 +116,11 @@
     return () => clearTimeout(timer);
   });
   function inspect(point: Point, drawn?: PreviewMark, previous?: ElementDraft) {
-    if (!frame?.contentWindow || !commentAvailable || pendingMark || pendingEdit || (!previous && !picking)) return;
+    if (!peer || !commentAvailable || pendingMark || pendingEdit || (!previous && !picking)) return;
     requestedElement = !drawn && tool === "comment";
     if (previous && drawn) pendingEdit = { id: ++editSeq, previous, mark: drawn };
     else pendingMark = drawn;
-    frame?.contentWindow?.postMessage({
+    peer?.postMessage({
       target: PICKER_SOURCE, documentId, type: "pick-at", ...point,
       start: drawn?.kind === "arrow" ? { x: drawn.x + drawn.points[0], y: drawn.y + drawn.points[1] } : undefined,
       editId: pendingEdit?.id, label: drawn?.kind === "text",
@@ -125,7 +133,7 @@
     inspect({ x: moved.x + tip.x, y: moved.y + tip.y }, moved, draft);
   }
   function hover(point: Point) {
-    frame?.contentWindow?.postMessage({target: PICKER_SOURCE, documentId, type: "hover-at", ...point}, frameOrigin);
+    peer?.postMessage({target: PICKER_SOURCE, documentId, type: "hover-at", ...point}, frameOrigin);
   }
   type CommentRect = Rect & { number: number; originX?: number; originY?: number };
   let bounds = $state<Rect>();
@@ -188,9 +196,11 @@
     load = { route };
   }
 
+  let nativeBack = false;
   export function backInFrame() {
-    if (!frame?.contentWindow || !pickerReady || !documentId) return false;
-    frame.contentWindow.postMessage({ target: PICKER_SOURCE, type: "back", documentId }, frameOrigin);
+    if (!peer || !pickerReady || !documentId) return false;
+    if (native) { nativeBack = true; native.send("back"); return true; }
+    peer.postMessage({ target: PICKER_SOURCE, type: "back", documentId }, frameOrigin);
     return true;
   }
 
@@ -210,7 +220,7 @@
   let trackedDocument = "";
   let measuredDrafts: ElementDraft[] = [];
   $effect(() => {
-    const iframe = frame, win = iframe?.contentWindow, origin = frameOrigin, doc = documentId;
+    const viewportElement = frame, win = peer, origin = frameOrigin, doc = documentId;
     if (!req || !active || !win || !origin || !doc) {
       commentRects = [];
       trackedDocument = "";
@@ -237,7 +247,7 @@
     return () => {
       revision++;
       trackedNumbers.clear();
-      if (iframe?.isConnected) win.postMessage({ ...message, anchors: [] }, origin);
+      if (viewportElement?.isConnected) win.postMessage({ ...message, anchors: [] }, origin);
     };
   });
   let restoring = false;
@@ -257,7 +267,7 @@
   function checkSession() {
     if (!inlinePage || !active || !verifiedPath || !src) return;
     pendingCheck = ++checkId;
-    frame?.contentWindow?.postMessage({
+    peer?.postMessage({
       target: PICKER_SOURCE, type: "check-session", id: pendingCheck,
       path: verifiedPath, entry: entryPath,
     }, frameOrigin);
@@ -272,7 +282,7 @@
   const exitWindowMs = 3000;
   let exitDeadline = 0;
   let exitTimer: ReturnType<typeof setTimeout>;
-  let returnFocus: HTMLIFrameElement | null = null;
+  let returnFocus: HTMLElement | null = null;
 
   function clearExitHint() {
     clearTimeout(exitTimer);
@@ -351,6 +361,8 @@
     } else if (observedRequest === request) {
       observedRequest = null;
       openGeneration++;
+      untrack(() => native?.send("close"));
+      native = undefined;
       src = "";
       pickerReady = false;
       picking = false;
@@ -391,18 +403,36 @@
       return;
     }
     if (replay && !route) awaitProgress();
+    nativeBack = false;
     const generation = ++openGeneration;
-    PreviewService.Open(request.sessionId, restoring ? finalRoute : route || request.url).then(
-      (address) => { if (generation === openGeneration) src = address; },
-      (err) => { if (generation === openGeneration) error = String(err); },
-    );
-    return () => { openGeneration++; clearTimeout(progressTimer); };
+    const url = restoring ? finalRoute : route || request.url;
+    let page: NativeSessionPage | undefined;
+    const closePage = () => page?.send("close");
+    window.addEventListener("pagehide", closePage);
+    const opening = nativeSessionAvailable()
+      ? PreviewService.OpenNative(request.sessionId, url).then(route => {
+          if (generation !== openGeneration) return;
+          page = new NativeSessionPage(route, tab?.id);
+          native = page;
+          src = route.url;
+        })
+      : PreviewService.Open(request.sessionId, url).then(address => {
+          if (generation === openGeneration) src = address;
+        });
+    void opening.catch(err => { if (generation === openGeneration) error = String(err); });
+    return () => {
+      openGeneration++;
+      clearTimeout(progressTimer);
+      window.removeEventListener("pagehide", closePage);
+      closePage();
+      native = undefined;
+    };
   });
 
   /** Asks the framed page to carry out the agent's preparation (scroll, outline, wait). */
   function prepare(from = 0, redirected = false) {
     const p = req?.prep;
-    if (!p || !frame?.contentWindow) return;
+    if (!p || !peer) return;
     prepared = null;
     stepFailure = null;
     if (from === 0) flow = { started: -1, armed: false, finished: false, resumes: 0 };
@@ -410,7 +440,7 @@
     const spec = { ...(redirected ? { redirected: true } : {}), waitFor: p.waitFor, scrollY: p.scrollY, marks: p.marks, steps: restoring ? undefined : p.steps ?? undefined, ...(from > 0 && !restoring ? { from } : {}) };
     // postMessage uses structured clone. Steps and marks from the review
     // workspace are Svelte state proxies until they are snapshotted.
-    frame.contentWindow.postMessage({ target: PICKER_SOURCE, type: "prepare", spec: $state.snapshot(spec) }, frameOrigin);
+    peer.postMessage({ target: PICKER_SOURCE, type: "prepare", spec: $state.snapshot(spec) }, frameOrigin);
   }
 
   /** A document announced itself (a first load, or the one a step navigated to). */
@@ -464,7 +494,7 @@
       frame?.focus({ preventScroll: true });
     }
     if (frameOrigin && frameOrigin !== "null") {
-      frame?.contentWindow?.postMessage({ target: PICKER_SOURCE, type: "hello", watchLocation: !!tab }, frameOrigin);
+      peer?.postMessage({ target: PICKER_SOURCE, type: "hello", watchLocation: !!tab }, frameOrigin);
     }
   }
 
@@ -472,7 +502,7 @@
     requestedElement = false;
     capturing = undefined;
     if (!on) pendingMark = undefined;
-    if (src) frame?.contentWindow?.postMessage({ target: PICKER_SOURCE, type: "pick", on, tool }, frameOrigin);
+    if (src) peer?.postMessage({ target: PICKER_SOURCE, type: "pick", on, tool }, frameOrigin);
   }
 
   let loginsOpen = $state(false);
@@ -485,7 +515,7 @@
   // Arm only the foreground page. One submission per tab load avoids loops if
   // the app redirects back to sign-in after rejecting the saved password.
   $effect(() => {
-    const win = frame?.contentWindow, origin = frameOrigin, doc = documentId, request = req;
+    const win = peer, origin = frameOrigin, doc = documentId, request = req;
     if (!active || !tab || !win || !doc || !pickerReady || !request || loginsOpen || request.prep?.steps?.length || autoAttempted) return;
     const controller = new AbortController();
     const { signal } = controller;
@@ -518,7 +548,7 @@
   }
 
   async function signIn(project: string, name: string, signal: AbortSignal, automatic = false) {
-    const win = frame?.contentWindow, origin = frameOrigin, request = req;
+    const win = peer, origin = frameOrigin, request = req;
     if (!active || !request || !win || !origin) throw new Error("The local preview is still opening.");
     if (!pickerReady || !documentId) {
       // Ask the current document to identify itself again after a redirect.
@@ -528,16 +558,16 @@
         await new Promise(resolve => setTimeout(resolve, 50));
       }
       if (signal.aborted) return;
-      if (!active || frame?.contentWindow !== win || frameOrigin !== origin || req !== request || !pickerReady || !documentId) {
+      if (!active || peer !== win || frameOrigin !== origin || req !== request || !pickerReady || !documentId) {
         throw new Error("The page didn’t connect to the local preview. Reload the preview and try again.");
       }
     }
     const doc = documentId;
     if (preparing && !automatic) throw new Error("Wait for the preview to finish preparing, then choose the login again.");
     const getAccount = automatic ? PreviewService.AutoTestLogin : PreviewService.UseTestLogin;
-    const account = await getAccount(request.sessionId, request.url, project, name, origin);
+    const account = await getAccount(request.sessionId, request.url, project, name, native ? "native:" + native.route.token : origin);
     if (signal.aborted || !account) return;
-    if (!active || frame?.contentWindow !== win || !pickerReady || documentId !== doc || frameOrigin !== origin) {
+    if (!active || peer !== win || !pickerReady || documentId !== doc || frameOrigin !== origin) {
       throw new Error("The preview page changed. Choose the login again.");
     }
     autoAttempted = true;
@@ -549,7 +579,7 @@
   const commentAvailable = $derived(toolsAvailable && !picked && !capturing);
   const canChooseTool = $derived(toolsAvailable && !capturing && !pendingMark && !pendingEdit && (!picked || readyToSave || !modified));
   $effect(() => {
-    if (documentId && frame?.contentWindow) frame.contentWindow.postMessage({
+    if (documentId && peer) peer.postMessage({
       target: PICKER_SOURCE, type: "comment-shortcut", documentId, enabled: commentAvailable, keys: shortcutKeys,
     }, frameOrigin);
   });
@@ -589,9 +619,7 @@
   }
 
   onMount(() => {
-    const onMessage = async (e: MessageEvent) => {
-      // Only the framed page, and only a well-formed pick, ever reaches the form.
-      if (!frame || e.source !== frame.contentWindow || !src || e.origin !== frameOrigin) return;
+    const receive = async (e: Pick<MessageEvent, "origin" | "data">) => {
       const d = e.data as { source?: string; type?: string; id?: number; documentId?: string; picking?: boolean; url?: string; found?: unknown; waited?: unknown; i?: unknown; failed?: { index?: unknown; step?: unknown; why?: unknown } | null } | null;
       if (d?.source === PICKER_SOURCE && d.type === "page-loading" && documentId && d.documentId === documentId && typeof e.data.loading === "boolean") {
         loadingPage = e.data.loading;
@@ -634,9 +662,9 @@
         try {
           if (new URL(d.url).origin === frameOrigin) {
             const kind = e.data.kind;
-            preview.visit(tab, devPageURL(d.url, tab.request.url),
+            if (!native) preview.visit(tab, devPageURL(d.url, tab.request.url),
               kind === "traverse" ? "traverse" : kind === "replace" || (d.type === "ready" && !documentId) ? "replace" : "push");
-            tab.canGoBackInFrame = e.data.canGoBack === true;
+            if (!native) tab.canGoBackInFrame = e.data.canGoBack === true;
             tab.documentTitle = typeof e.data.title === "string" ? e.data.title.trim().slice(0, 200) : "";
             tab.favicon = previewIcon(e.data.favicon, d.url, tab.currentURL);
           }
@@ -688,7 +716,8 @@
       }
       // A frame may ask for the hint. Only a second keypress in Lola can close
       // the preview, so a page cannot discard a form by posting two messages.
-      if (d?.source === PICKER_SOURCE && active && (!inlinePage || hasFeedback) && d.type === "escape" && document.activeElement === frame) {
+      if (d?.source === PICKER_SOURCE && active && (!inlinePage || hasFeedback) && d.type === "escape" && (native || document.activeElement === frame)) {
+        native?.send("host-focus");
         returnFocus = frame;
         surface?.focus({ preventScroll: true });
         showExitHint();
@@ -726,7 +755,9 @@
             doc === documentId && req === request && drawn === (editing ? pendingEdit?.mark : pendingMark);
           try {
             flushSync(() => { capturing = capture; });
-            const jpg = await annotationSnapshot(frame, rect, layout.scale, captureArrow ? "arrow" : "section");
+            const jpg = native
+              ? await nativeAnnotationSnapshot(native, frame!, rect, layout.scale, captureArrow ? drawn : undefined)
+              : await annotationSnapshot(frame!, rect, layout.scale, captureArrow ? "arrow" : "section");
             if (current()) {
               const path = await PreviewService.SaveAnnotationImage(root, jpg);
               if (captureArrow && arrow) arrow.snapshot = path;
@@ -777,11 +808,46 @@
         }
       }
     };
+    const onMessage = (e: MessageEvent) => {
+      if (!native && iframe?.contentWindow && e.source === iframe.contentWindow && src && e.origin === frameOrigin) void receive(e);
+    };
+    const onNative = (e: Event) => {
+      const d = (e as CustomEvent).detail, page = native;
+      if (!page || d.id !== page.id || d.instance !== page.instance) return;
+      if (d.type === "picker") {
+        if (d.message?.type === "backdrop-change") {
+          if (d.message.documentId === documentId) page.repaint?.();
+        } else {
+          if (d.message?.type === "ready" && page.repaint) page.watchBackdrop();
+          void receive({origin:page.origin, data:d.message});
+        }
+      }
+      if (d.type === "loaded") frameLoaded();
+      if (d.type === "progress") loadingPage = d.loading === true;
+      if (d.type === "location" && tab && typeof d.url === "string" && d.url) {
+        const url = new URL(d.url);
+        if (url.origin === page.origin) {
+          if (url.href !== tab.currentURL) {
+            preview.visit(tab, url.href, nativeBack ? "traverse" : "push");
+            nativeBack = false;
+          }
+          tab.documentTitle = typeof d.title === "string" ? d.title.slice(0,200) : "";
+          tab.canGoBackInFrame = d.back === true;
+        }
+      }
+      if (d.type === "error") { loadingPage = false; error = String(d.message); page.send("hide"); }
+      if (active && tab && d.type === "new-tab") {
+        const servers = [...(session?.devUrls ?? []), ...(session?.apps ?? []).flatMap(app => app.devUrls ?? [])];
+        preview.openLink(tab.request.sessionId, d.url, servers, viewport);
+      }
+    };
+    window.addEventListener("lola-external-preview", onNative);
     window.addEventListener("message", onMessage);
     if (!inlinePage) window.addEventListener("keydown", onPreviewKey);
     else window.addEventListener("focus", checkSession);
     window.addEventListener("pointerdown", pointerDown, true);
     return () => {
+      window.removeEventListener("lola-external-preview", onNative);
       window.removeEventListener("message", onMessage);
       window.removeEventListener("keydown", onPreviewKey);
       window.removeEventListener("focus", checkSession);
@@ -844,6 +910,7 @@
     confirmDiscard = false;
     saveError = "";
     note = draft?.note ?? "";
+    native?.send("host-focus");
     void tick().then(() => {
       if (editingLabel) {
         labelInput?.focus({ preventScroll: true });
@@ -951,8 +1018,10 @@
     void feedback.send(req.sessionId, feedback.elementsFor(req.sessionId));
   }
 
+  export function nativeToolsReady() { return !!native && !!documentId && active; }
+
   export function debugTarget() {
-    return frame?.contentWindow && frameOrigin && documentId ? { frame: frame.contentWindow, origin: frameOrigin, documentId } : null;
+    return iframe?.contentWindow && frameOrigin && documentId ? { frame: iframe.contentWindow, origin: frameOrigin, documentId } : null;
   }
   export function viewportSize() { return { width: vp.width ?? stageWidth, height: vp.height ?? stageHeight }; }
   export function useResponsiveWidth() { viewport = "desktop"; }
@@ -988,15 +1057,19 @@
             </div>
       {/if}
 
-      <div bind:this={stage} bind:clientWidth={stageWidth} bind:clientHeight={stageHeight} class="row-start-2 relative min-h-0 min-w-0">
+      <div bind:this={stage} class:native-page={!!native} class="row-start-2 relative min-h-0 min-w-0">
         {#if active && loadingPage && !error}<PreviewLoadBar />{/if}
         <!-- Fit the frame and its annotations together. Keep scrolling inside the page so
              WebKit has no outer scroll offset to apply when targeting a click. -->
-        <div class="absolute inset-0 grid place-items-center bg-canvas grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] {src && !error ? 'overflow-clip' : 'overflow-auto'}">
+        <div bind:clientWidth={stageWidth} bind:clientHeight={stageHeight} class="page-viewport absolute inset-0 grid place-items-center bg-canvas grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] {src && !error ? 'overflow-clip' : 'overflow-auto'}">
           {#if error}
             <p class="text-sm text-bad" role="alert">{error} <Button size="xs" onclick={retryPage}>Retry</Button></p>
           {:else if src}
-            <iframe bind:this={frame} {src} onload={frameLoaded} title="" aria-label="Preview of {devUrlLabel(req.url)}" class="col-start-1 row-start-1 max-w-none border-0 bg-white" style={layout.style} sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
+            {#if native}
+              <canvas bind:this={canvas} tabindex="0" aria-label="Preview of {devUrlLabel(req.url)}" onfocus={() => native?.send("focus")} class="col-start-1 row-start-1 max-w-none bg-white" style={layout.style}></canvas>
+            {:else}
+            <iframe bind:this={iframe} {src} onload={frameLoaded} title="" aria-label="Preview of {devUrlLabel(req.url)}" class="col-start-1 row-start-1 max-w-none border-0 bg-white" style={layout.style} sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
+            {/if}
             {#if picking && commentAvailable}
               {#key tool}<PreviewDrawing {tool} style={layout.style} scale={layout.scale} place={inspect} {hover} cancel={() => tell(false)} />{/key}
             {/if}
@@ -1051,7 +1124,7 @@
                 {/each}
               </div>
             {/if}
-            {#if preparing}<div class="absolute inset-0 grid place-items-center bg-canvas" role="status"><span class="text-sm text-faint">Preparing live view…</span></div>{/if}
+            {#if preparing}<div bind:clientWidth={stageWidth} bind:clientHeight={stageHeight} class="page-viewport absolute inset-0 grid place-items-center bg-canvas" role="status"><span class="text-sm text-faint">Preparing live view…</span></div>{/if}
           {:else}
             <p class="text-sm text-faint">Starting preview…</p>
           {/if}
@@ -1180,6 +1253,9 @@
   .region-targets ul { max-height:6rem; overflow:auto; margin:4px 0; padding-left:16px; overflow-wrap:anywhere; }
 
   .preview-actions { position:absolute; z-index:4; inset:auto 10px 10px; display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:center; gap:6px; pointer-events:none; }
+  .native-page { display:grid; grid-template-rows:minmax(0,1fr) auto; }
+  .native-page .page-viewport { position:relative; }
+  .native-page .preview-actions { position:relative; inset:auto; padding:4px; background:var(--color-panel); }
   .tool-hint { position:absolute; bottom:calc(100% + 6px); max-width:100%; border-radius:5px; padding:3px 8px; background:var(--color-panel); color:var(--color-ink-2); font-size:12px; box-shadow:0 1px 5px #0003; }
   .comment-pin:disabled, .comment-pin.uncommented:not(:focus-visible) { pointer-events:none; }
   .comment-pin.uncommented:not(:focus-visible) { opacity:0; }

@@ -12,7 +12,8 @@
   import { openSession } from "$lib/projectActions";
   import { agentName } from "$lib/ssh";
   import { branchFromPrompt, DEFAULT_BRANCH_PREFIX } from "$lib/sessionview";
-  import { ConfigService } from "@bindings/desktop";
+  import type { GitWorktree } from "$lib/projectgit";
+  import { ConfigService, ProjectGitService } from "@bindings/desktop";
   import Modal from "./Modal.svelte";
   import Button from "./Button.svelte";
   import Icon from "./Icon.svelte";
@@ -21,7 +22,9 @@
 
   const promptId = $props.id();
   let project = $state(nav.overlayProject);
-  let location = $state(nav.sessionLocation);
+  const target = untrack(() => nav.sessionLocation);
+  const fixedCheckout = typeof target === "object" ? target.checkout : "";
+  let location = $state(typeof target === "object" ? "checkout" : target);
   let useAgent = $state(nav.sessionAgent);
   let prompt = $state("");
   let promptEl = $state<HTMLTextAreaElement>();
@@ -39,6 +42,12 @@
   let branchesUnavailable = $state(false);
   const CUSTOM_BASE = ":custom"; // ':' cannot occur in a Git branch name.
   let path = $state("");
+  let worktrees = $state<GitWorktree[]>([]);
+  let worktreePath = $state("");
+  let worktreesLoading = $state(false);
+  let worktreeError = $state("");
+  const availableTrees = $derived(worktrees.filter(tree => store.canStartInWorktree(tree)));
+  const checkoutPath = $derived(fixedCheckout || availableTrees.find(tree => tree.path === worktreePath)?.path);
   let agentKind = $state("");
   let busy = $state(false);
   let picking = $state(false);
@@ -50,12 +59,19 @@
   // A sandboxed agent only runs in a worktree of its own: the daemon refuses it the main checkout,
   // which is the person's working directory. A shell there runs no agent, so it stays offered.
   const mainBlocked = $derived(!!selected?.sandboxed && useAgent);
+  const shellOnly = $derived(location === "checkout" && !!selected?.sandboxed);
+  const runAgent = $derived(useAgent && !shellOnly);
   $effect(() => { if (mainBlocked && location === "main") location = "worktree"; });
-  const asksPrompt = $derived(!temporary && useAgent);
+  const asksPrompt = $derived(!temporary && runAgent);
   const agent = $derived(agentName(agentKind || selected?.agent));
   const createBranch = $derived(branchChoice === ":new");
   const chosenBranch = $derived(createBranch ? branch.trim() : branchChoice === ":existing" ? existingBranch.trim() : branchChoice);
-  const canStart = $derived(temporary ? true : !!selected && (location !== "worktree" || (!!chosenBranch && (!createBranch || base !== CUSTOM_BASE || !!customBase.trim()))));
+  const canStart = $derived.by(() => {
+    if (temporary) return true;
+    if (!selected) return false;
+    if (location === "checkout") return !!checkoutPath;
+    return location !== "worktree" || (!!chosenBranch && (!createBranch || base !== CUSTOM_BASE || !!customBase.trim()));
+  });
   const field = "w-full rounded border border-edge bg-canvas px-2 py-1.5 text-ink outline-none focus:border-accent";
 
   function close() { if (!busy && !picking) nav.closeOverlay(); }
@@ -70,6 +86,7 @@
   // off is dropped, and a failed read leaves lola's own default, which is what the daemon falls
   // back to as well.
   $effect(() => {
+    if (fixedCheckout) return;
     const p = project;
     prefix = DEFAULT_BRANCH_PREFIX;
     if (!p) return;
@@ -87,6 +104,7 @@
   // Reset choices when the project changes. Cleanup also drops a late answer
   // after switching away and back to the same project or closing the form.
   $effect(() => {
+    if (fixedCheckout) return;
     const p = project;
     const checkout = projectPath;
     branchChoice = ":new"; existingBranch = "";
@@ -104,6 +122,22 @@
         if (current) branchesLoading = false;
       });
     }
+    return () => { current = false; };
+  });
+
+  $effect(() => {
+    const p = project;
+    worktrees = []; worktreePath = ""; worktreeError = "";
+    if (fixedCheckout || location !== "checkout" || !p) return;
+    let current = true;
+    worktreesLoading = true;
+    void ProjectGitService.Snapshot(p, "", "", 1).then(snapshot => {
+      if (current) worktrees = (snapshot.worktrees ?? []).filter(tree => tree.path !== snapshot.path);
+    }).catch(err => {
+      if (current) worktreeError = String(err);
+    }).finally(() => {
+      if (current) worktreesLoading = false;
+    });
     return () => { current = false; };
   });
 
@@ -151,10 +185,10 @@
       branch: location === "worktree" ? chosenBranch : "",
       existing: location === "worktree" && !createBranch || undefined,
       base: location === "worktree" && createBranch ? (base === CUSTOM_BASE ? customBase : base).trim() || undefined : undefined,
-      agent: !temporary && useAgent,
-      agentKind: !temporary && useAgent ? agentKind || undefined : undefined,
+      agent: !temporary && runAgent,
+      agentKind: !temporary && runAgent ? agentKind || undefined : undefined,
       prompt: text || undefined,
-      path: temporary ? path.trim() : undefined,
+      path: location === "checkout" ? checkoutPath : temporary ? path.trim() : undefined,
     });
     busy = false;
     if (!r) { error = store.flash?.text || "Could not start the session. Check the directory and try again."; return; }
@@ -176,15 +210,15 @@
 
     <div class="grid gap-3 {temporary ? '' : 'min-[480px]:grid-cols-2'}">
       <label class="grid gap-1.5 text-sm">Project
-        <Select bind:value={project} disabled={busy} onchange={() => { location = project ? (location === "temporary" ? "worktree" : location) : "temporary"; if (project && !nav.sessionAgent && location === "temporary") useAgent = true; }}>
+        <Select bind:value={project} disabled={busy || !!fixedCheckout} onchange={() => { location = project ? (location === "temporary" ? "worktree" : location) : "temporary"; if (project && !nav.sessionAgent && location === "temporary") useAgent = true; }}>
           <option value="">No project, temporary shell</option>
           {#each store.projects.filter(p => p.path) as p (p.name)}<option value={p.name}>{store.displayNameFor(p.name)}</option>{/each}
         </Select>
       </label>
       {#if !temporary}
         <label class="grid gap-1.5 text-sm">Run
-          <Select value={useAgent ? "agent" : "shell"} disabled={busy} onchange={(e) => useAgent = e.currentTarget.value === "agent"}>
-            <option value="agent">Coding agent</option><option value="shell">Shell</option>
+          <Select value={runAgent ? "agent" : "shell"} disabled={busy} onchange={(e) => useAgent = e.currentTarget.value === "agent"}>
+            <option value="agent" disabled={shellOnly}>Coding agent</option><option value="shell">Shell</option>
           </Select>
         </label>
       {/if}
@@ -202,12 +236,19 @@
         </div>
       </div>
     {:else}
-      <div class="grid gap-3 {location === 'worktree' ? 'min-[480px]:grid-cols-2' : ''}">
-        <label class="grid gap-1.5 text-sm">Location
-          <Select bind:value={location} disabled={busy}>
-            <option value="worktree">New worktree</option><option value="main" disabled={mainBlocked}>Main checkout</option>
-          </Select>
-        </label>
+      <div class="grid gap-3 {location !== 'main' && !fixedCheckout ? 'min-[480px]:grid-cols-2' : ''}">
+        {#if fixedCheckout}
+          <div class="grid gap-1.5 text-sm">
+            <span>Existing worktree</span>
+            <span class="break-all font-mono text-ink">{fixedCheckout}</span>
+          </div>
+        {:else}
+          <label class="grid gap-1.5 text-sm">Location
+            <Select bind:value={location} disabled={busy}>
+              <option value="worktree">New worktree</option><option value="checkout">Existing worktree</option><option value="main" disabled={mainBlocked}>Main checkout</option>
+            </Select>
+          </label>
+        {/if}
         {#if location === "worktree"}
           <label class="grid gap-1.5 text-sm">Branch
             <Select bind:value={branchChoice} disabled={busy || branchesLoading}>
@@ -216,9 +257,29 @@
               <option value=":existing">Other existing branch…</option>
             </Select>
           </label>
+        {:else if location === "checkout" && !fixedCheckout}
+          <label class="grid min-w-0 gap-1.5 text-sm">Worktree
+            <Select bind:value={worktreePath} disabled={busy || worktreesLoading || !availableTrees.length}>
+              <option value="">{worktreesLoading ? "Loading worktrees…" : "Select a worktree…"}</option>
+              {#each availableTrees as tree (tree.path)}
+                <option value={tree.path} data-description={tree.path}>{tree.branch || "Detached HEAD"}</option>
+              {/each}
+            </Select>
+          </label>
         {/if}
       </div>
-      {#if mainBlocked}
+      {#if location === "checkout" && !fixedCheckout}
+        {#if worktreeError}
+          <p class="text-sm text-bad" role="alert">Could not load worktrees. {worktreeError}</p>
+        {:else if !worktreesLoading && !availableTrees.length}
+          <p class="text-sm text-faint" role="status">No available linked worktrees for this project. Lola-managed worktrees open from their sessions.</p>
+        {:else if checkoutPath}
+          <p class="break-all font-mono text-sm text-faint">{checkoutPath}</p>
+        {/if}
+      {/if}
+      {#if shellOnly}
+        <p class="text-sm text-faint">This project runs coding agents in isolated worktrees. You can start a shell here.</p>
+      {:else if mainBlocked}
         <p class="text-sm text-faint" data-main-blocked>Main checkout is unavailable: {store.displayNameFor(project)} runs its agents sandboxed, and a sandboxed agent needs a worktree of its own. A shell can still open there.</p>
       {/if}
       {#if location === "worktree"}
@@ -232,13 +293,13 @@
         {:else}
           <p class="text-sm text-faint">Works directly on this branch in a separate worktree. The branch is kept when the session is removed.</p>
         {/if}
-      {:else}
+      {:else if location === "main"}
         <div class="text-sm text-faint"><p class="break-all font-mono">{selected?.path}</p><p class="mt-1">Uses the current branch and shares files with other sessions in this checkout.</p></div>
       {/if}
       <Disclosure label="Options" class="-ml-2">
         <div class="grid gap-4 pt-3 pl-2">
-          <div class="grid gap-3 {useAgent ? 'min-[480px]:grid-cols-2' : ''}">
-            {#if useAgent}
+          <div class="grid gap-3 {runAgent ? 'min-[480px]:grid-cols-2' : ''}">
+            {#if runAgent}
               <label class="grid gap-1.5 text-sm">Agent
                 <Select bind:value={agentKind} disabled={busy}>
                   <option value="">Project default ({selected?.agent || "claude"})</option>

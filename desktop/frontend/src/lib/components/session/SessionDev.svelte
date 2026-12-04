@@ -6,9 +6,8 @@
   import Icon from "../Icon.svelte";
   import { preview } from "$lib/preview.svelte";
   import { nav } from "$lib/nav.svelte";
-  import { terms } from "$lib/terms.svelte";
+  import { devTabIndex, terms } from "$lib/terms.svelte";
   let { session }: { session: SessionInfo } = $props();
-  const outputs = $derived(terms.shellsFor(session.id).filter(tab => terms.isDevTab(tab)));
   function showOutput(tab: string) {
     preview.visible = false;
     if (nav.overlay === "pr-review") nav.closeOverlay();
@@ -19,7 +18,19 @@
   let dismissed = $state("");
   const ask = $derived(session.portSetupAsk && session.portSetupAsk !== dismissed ? session.portSetupAsk : "");
   const startAsk = $derived(!session.devActive ? (session.devStartAsk ?? "") : "");
-  const groups = $derived(session.devActive ? devUrlGroups(session.devUrls ?? [], session.apps ?? []) : []);
+  const groups = $derived.by(() => {
+    const apps = session.apps ?? [];
+    const rows = devUrlGroups(session.devActive ? session.devUrls ?? [] : [], apps, true)
+      .map(group => ({ ...group, tabs: [] as string[] }));
+    for (const tab of terms.shellsFor(session.id)) {
+      const index = devTabIndex(session.id, tab);
+      if (!index) continue;
+      const command = session.devCommands?.[index - 1];
+      const owner = apps.find(app => command?.startsWith(app.name + ": "));
+      rows.find(row => row.name === (owner?.name ?? ""))?.tabs.push(tab);
+    }
+    return rows.filter(row => row.urls.length || row.tabs.length);
+  });
 </script>
 
 {#if session.devCommands?.length}
@@ -56,24 +67,20 @@
       </div>
     {/if}
     {#each groups as group (group.name)}
-      {#if group.urls.length}
-        <div class="mt-1 flex min-w-0 flex-wrap items-start gap-x-2">
-          {#if group.label}
-            <h4 class="max-w-full py-1 text-sm font-medium leading-4 wrap-anywhere text-ink">{group.label}</h4>
-          {/if}
-          <ul class="flex min-w-0 flex-[1_1_9rem] flex-wrap gap-x-1" aria-label={group.label || undefined}>
-            {#each group.urls as url (url)}
-              <li class="min-w-0 max-w-full"><Button size="xs" class="max-w-full font-mono!" title="Preview {url}" onclick={() => preview.open(session.id, url)}><span class="min-w-0 truncate">{devUrlLabel(url)}</span></Button></li>
-            {/each}
-          </ul>
-        </div>
-      {/if}
-    {/each}
-    {#each outputs as tab (tab)}
-      {@const command = terms.labelFor(session.id, tab)}
-      <Button size="xs" class="max-w-full" title={`View output for ${command}`} aria-label={`View output for ${command}`} onclick={() => showOutput(tab)}>
-        <Icon name="terminal" size={13} /><span class="truncate">{command}</span>
-      </Button>
+      <div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-2">
+        {#if group.label && (group.name || group.urls.length)}
+          <h4 class="max-w-full py-1 text-sm font-medium leading-4 wrap-anywhere text-ink">{group.label}</h4>
+        {/if}
+        <ul class="flex min-w-0 flex-[1_1_9rem] flex-wrap items-center gap-x-1" aria-label={group.name || group.urls.length ? group.label || undefined : "Dev terminals"}>
+          {#each group.urls as url (url)}
+            <li class="min-w-0 max-w-full"><Button size="xs" class="max-w-full font-mono!" title="Preview {url}" onclick={() => preview.open(session.id, url)}><span class="min-w-0 truncate">{devUrlLabel(url)}</span></Button></li>
+          {/each}
+          {#each group.tabs as tab (tab)}
+            {@const label = `View output for ${terms.labelFor(session.id, tab)}`}
+            <li><Button size="xs" icon title={label} aria-label={label} onclick={() => showOutput(tab)}><Icon name="terminal" size={13} /></Button></li>
+          {/each}
+        </ul>
+      </div>
     {/each}
   </section>
 {/if}

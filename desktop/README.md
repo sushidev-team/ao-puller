@@ -249,7 +249,12 @@ does not change branch names, directories, or session IDs.
 For a quick preview, choose **Start dev and preview…** from the project menu
 and select the main checkout or a branch. Lola reuses a running server in that
 checkout or starts the project's dev commands, then opens the reported address
-in the regular desktop preview. Sending preview annotations from a shell uses
+in the regular desktop preview. On macOS 14 and later, the page loads at its
+original URL, so absolute save requests use the same origin and login. Tabs
+for the same session and dev-server origin share a temporary browser store.
+On macOS 12 and 13, Preview uses its loopback iframe proxy.
+
+Sending preview annotations from a shell uses
 an agent tab in that checkout or starts one with the project's configured agent.
 You can also choose **+ → New agent conversation** in the session tab bar. The session’s Dev panel
 shows server controls and output, and **Open preview** returns to the page.

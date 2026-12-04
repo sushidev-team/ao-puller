@@ -1,7 +1,6 @@
 <script lang="ts">
-  // The story: one rail with the agent beside it and the person across from it, the agent's log and
-  // lola's record merged on the client so no private block can reach anything an agent reads. See
-  // turns.ts for what becomes a row, and .cv-* in app.css for the three layouts of one DOM.
+  // The agent log and Lola’s record merge on the client. turns.ts builds chronological rows,
+  // and the transcript shares one reading column with the composer.
   //
   // It does not depend on the composer and the composer does not depend on it, so typing cannot
   // lag behind a long story. Scrolling is held by hand, because WKWebView has no overflow-anchor:
@@ -272,12 +271,8 @@
     const el = content;
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
-      const lastTurn = Array.from(el.querySelectorAll<HTMLElement>("[data-turn]")).at(-1);
-      const end = lastTurn?.querySelector<HTMLElement>(".cv-turn-end");
-      const stop = end ? Math.max(16, el.getBoundingClientRect().bottom - end.getBoundingClientRect().top + 8) : 24;
-      el.style.setProperty("--cv-rail-end", `${stop}px`);
       if (scroller?.clientWidth) chars = Math.max(24, Math.floor((Math.min(el.clientWidth - 48, AGENT_COLUMN_PX) - ROW_CHROME_PX) / PX_PER_CHAR));
-      // The dock sits outside the scroller, and has to give up the same width to keep the rail straight.
+      // The dock sits outside the scroller, and has to give up the same width to align with the transcript.
       if (scroller) scroller.closest<HTMLElement>("[data-conversation]")?.style.setProperty("--cv-sb", `${scroller.offsetWidth - scroller.clientWidth}px`);
       if (opening) scrollOpening();
       else if (stuck && !selecting) toBottom();
@@ -707,8 +702,7 @@
          not break it and no width needs a mode of its own. -->
     <div
       bind:this={content}
-      class="cv-band cv-stream relative pt-4 pb-4 {story.rowCount > 0 ? 'before:absolute before:top-4 before:bottom-0 before:left-2 before:w-px before:bg-edge/70' : ''}"
-      data-rail={story.rowCount > 0 ? "" : undefined}
+      class="cv-band cv-stream relative py-4"
       data-stream-column
     >
       {#if !view.loaded && !f.loaded}

@@ -38,6 +38,7 @@
   }
 
   const blocks = $derived(conversation ? answerBlocks(text ?? "") : richBlocks(text ?? ""));
+  const mustRead = (b: RichBlock) => b.kind === "question" || (b.kind === "callout" && (b.action || b.tone === "warn" || b.tone === "bad" || b.word === "Important" || b.word === "Wichtig"));
   const sections = $derived.by(() => {
     const result: { heading: string; blocks: RichBlock[]; open: boolean }[] = [];
     for (const block of blocks) {
@@ -45,7 +46,9 @@
         result.push({ heading: block.text, blocks: [], open: /risk|warn|block|fail|next|question|confirm|attention|important|risik|fehler|achtung|noch offen|noch zu tun|prüfen|nächste|frage|bestätig/i.test(block.text) });
       } else {
         if (!result.length) result.push({ heading: "", blocks: [], open: true });
-        result[result.length - 1].blocks.push(block);
+        const section = result[result.length - 1];
+        section.blocks.push(block);
+        if (mustRead(block)) section.open = true;
       }
     }
     // Bound the visible opening even when the agent used plain-text headings.
@@ -57,10 +60,19 @@
       let visible = secondIsLabel && opening.blocks[2].kind !== "code" ? 1 : 2;
       while (opening.blocks[visible]?.kind === "code") visible++;
       if (visible === opening.blocks.length) return result;
+      // Short prose reads better in full. Reserve an inferred fold for a named
+      // section or a substantial remainder, and never make an empty disclosure.
+      const priority = opening.blocks.findIndex((b, i) => i >= visible && mustRead(b));
+      if (priority === visible) return result;
+      const end = priority < 0 ? opening.blocks.length : priority;
+      const first = opening.blocks[visible];
+      const heading = first.kind === "p" && first.text.length < 120 && /:\s*$/.test(first.text) ? first.text : "";
+      if (heading && visible + 1 === end) return result;
+      if (!heading && opening.blocks.slice(0, end).every(b => b.kind === "p" || b.kind === "lead") && (text?.length ?? 0) < 700) return result;
+      const tail = opening.blocks.splice(end);
       const rest = opening.blocks.splice(visible);
-      const first = rest[0];
-      const named = first?.kind === "p" && first.text.length < 120 && /:\s*$/.test(first.text);
-      result.splice(1, 0, { heading: named && first.kind === "p" ? first.text : "Full response", blocks: named ? rest.slice(1) : rest, open: false });
+      result.splice(1, 0, { heading: heading || "Full response", blocks: heading ? rest.slice(1) : rest, open: false });
+      if (tail.length) result.splice(2, 0, { heading: "", blocks: tail, open: true });
     }
     return result;
   });
@@ -110,7 +122,12 @@
     {:else if b.kind === "heading"}
       <p class="mt-2 max-w-[560px] text-prose font-semibold text-ink" data-rich-heading>{@render inline(b.text)}</p>
     {:else if b.kind === "question"}
-      <p class="max-w-[560px] border-l-2 border-ink-2 pl-3.5 text-ink" data-rich-question>{@render inline(b.text)}</p>
+      <p class="cv-reader-action" data-rich-question><Icon name="message-square-text" size={16} /><span>{@render inline(b.text)}</span></p>
+    {:else if b.kind === "callout" && b.action}
+      <dl class="cv-handoff" data-reader-action>
+        <dt>{b.word}</dt>
+        <dd>{@render inline(b.text)}</dd>
+      </dl>
     {:else if b.kind === "callout"}
       {@const word = b.word ?? (b.tone === "note" ? "" : toneWord[b.tone])}
       <div class="max-w-[560px] border-l-2 pl-3.5 {claimRail[b.tone]}" data-rich-callout={b.tone}>{#if word}<span class="font-semibold {claimWord[b.tone]}">{word}:</span>{" "}{/if}{@render inline(b.text)}</div>
@@ -216,11 +233,11 @@
 {/snippet}
 
 {#if conversation}
-  <div class="space-y-3" class:cv-response={compact && sections.some(s => s.heading)} data-rich>
+  <div class={compact ? "cv-answer-body" : "space-y-3"} class:cv-response={compact && sections.some(s => s.heading)} data-rich>
     {#if compact}
       {#each sections as section, i (i)}
         {#if section.heading}
-          <details class="cv-answer-section" use:disclosureMotion={true} open={reveal ? i === sections.findIndex(s => s.heading) : section.open && i === sections.findIndex(s => s.heading && s.open)}>
+          <details class="cv-answer-section" use:disclosureMotion={true} open={reveal ? i === sections.findIndex(s => s.heading) : section.open}>
             <summary><Chevron class="cv-disclosure-chevron" /><span class="min-w-0 flex-1">{@render inline(section.heading)}</span><span class="cv-disclosure-action" aria-hidden="true"><span class="cv-when-closed">Show details</span><span class="cv-when-open">Hide details</span></span></summary>
             <div class="space-y-3">{@render answer(section.blocks)}</div>
           </details>

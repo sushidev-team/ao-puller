@@ -13,7 +13,8 @@ import { UpdateService } from "@bindings/desktop";
 import type { UpdateInfoDTO, UpdateProgressDTO } from "@bindings/desktop";
 
 class UpdateStore {
-  version = $state("dev");
+  version = $state("");
+  isDev = $derived(this.version === "dev");
   info = $state<UpdateInfoDTO | null>(null);
   checking = $state(false);
   error = $state("");
@@ -88,7 +89,7 @@ class UpdateStore {
     try {
       this.version = await UpdateService.GetVersion();
     } catch {
-      /* keep the "dev" default */
+      /* A failed lookup leaves the build version unknown. */
     }
     if (!stopped) await poll(true);
   }

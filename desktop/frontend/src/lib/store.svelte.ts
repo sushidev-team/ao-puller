@@ -6,6 +6,7 @@
 import { Events } from "@wailsio/runtime";
 import { SvelteMap } from "svelte/reactivity";
 import { removeListedProjects } from "./projectlists.svelte";
+import type { GitWorktree } from "./projectgit";
 import { sandboxLogin } from "$lib/sandboxlogin.svelte";
 import { DaemonService, ConfigService, TermService, TalkService, type ProjectLayoutDTO, type StackFolderAppDTO } from "@bindings/desktop";
 import type {
@@ -299,6 +300,12 @@ class Store {
     if (!path) return;
     const owners = this.sessions.filter(s => !s.agentTabParent && (s.worktree === path || s.apps?.some(app => app.worktree === path)));
     return owners.length === 1 ? owners[0] : undefined;
+  }
+
+  canStartInWorktree(tree: GitWorktree): boolean {
+    if (tree.blocked || tree.locked || tree.prunable) return false;
+    const owner = this.sessionForWorktree(tree.path);
+    return !owner || !!owner.location;
   }
 
   /** What the sidebar lists: the live sessions, or the last ones known while the daemon is down. */

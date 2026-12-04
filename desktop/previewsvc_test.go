@@ -30,6 +30,12 @@ func TestPreviewOpenOnlyForTheSessionsOwnDevURLs(t *testing.T) {
 	if addr, err := s.Open("s1", up.URL); err != nil || !strings.Contains(addr, ".localhost:") {
 		t.Fatalf("own dev url: %q, %v", addr, err)
 	}
+	if _, err := s.OpenNative("s2", up.URL); err == nil {
+		t.Fatal("opened another session’s native preview")
+	}
+	if route, err := s.OpenNative("s1", up.URL+"/cp?site=de"); err != nil || route.URL != up.URL+"/cp?site=de" {
+		t.Fatalf("native preview lost original URL: %q, %v", route.URL, err)
+	}
 	if _, err := s.Open("s2", up.URL); err == nil {
 		t.Error("another session's address opened")
 	}
@@ -145,6 +151,16 @@ func TestLoginStoreNeedsOneProjectOwningTheLocalOrigin(t *testing.T) {
 	}
 	if _, err := s.UseTestLogin("session", target, "web", "Admin", "http://retired.localhost:1234"); err == nil || !strings.Contains(err.Error(), "reload") {
 		t.Fatal("stale frame accepted", err)
+	}
+	route, err := s.OpenNative("session", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.loginStore("session", target, "web", "native:"+route.Token); err != nil {
+		t.Fatal("native page lost its project's test logins", err)
+	}
+	if _, err := s.loginStore("session", target, "web", "native:retired"); err == nil {
+		t.Fatal("released credentials to a retired native page")
 	}
 	sess.Apps[0].DevURLs = []string{target}
 	if _, err := s.loginStore("session", target, "web", ""); err == nil {

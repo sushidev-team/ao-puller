@@ -33,7 +33,7 @@ export type DevGroup = { name: string; label: string; urls: string[] };
 
 /** Stack snapshots carry addresses by app. Older daemons carry only the
  * ranked session list and each member's lease, which can identify a local port. */
-export function devUrlGroups(urls: string[], apps: DevApp[]): DevGroup[] {
+export function devUrlGroups(urls: string[], apps: DevApp[], includeEmpty = false): DevGroup[] {
   if (!apps.length) return [{ name: "", label: "", urls }];
   const groups = apps.map((app) => ({
     name: app.name, label: app.label || app.name, urls: [...(app.devUrls ?? [])],
@@ -51,7 +51,7 @@ export function devUrlGroups(urls: string[], apps: DevApp[]): DevGroup[] {
     const group = owners.length === 1 ? groups.find((group) => group.name === owners[0].name) : undefined;
     (group ?? other).urls.push(url);
   }
-  return [...groups, other].filter((group) => group.urls.length);
+  return [...groups, other].filter((group) => includeEmpty || group.urls.length);
 }
 
 /** Follow a port change only within the original app and site. A bundler

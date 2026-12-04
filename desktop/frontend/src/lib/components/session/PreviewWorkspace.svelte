@@ -422,7 +422,7 @@
           {#if toolsOpen && preview.visible && !editing}
             <div class="min-w-0 flex-1 overflow-hidden">
               {#key current.id}
-                <PreviewDeveloperTools id={current.id} external={!!current.request.external} {target} close={toggleTools}/>
+                <PreviewDeveloperTools id={current.id} external={!!current.request.external || !!(page && "nativeToolsReady" in page && page.nativeToolsReady())} {target} close={toggleTools}/>
               {/key}
             </div>
           {/if}

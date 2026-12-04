@@ -1,7 +1,7 @@
-// Package preview serves a session's dev server to the desktop app's preview
-// pane, with an element picker injected into its pages.
+// Package preview supplies the desktop's isolated WebKit session routes,
+// iframe fallback and shared page preparation and element picker scripts.
 //
-// WHY A PROXY. The pane is an iframe, and a page on another origin cannot be
+// IFRAME FALLBACK. A page on another origin cannot be
 // read or scripted from the app, so "click an element, get its selector and
 // HTML" is impossible against the dev server directly. Each target instead gets
 // its own listener on a random loopback port that forwards to it, strips the
@@ -54,6 +54,9 @@ var prepareJS string
 // wait). The screenshot capture injects the SAME source, so a screenshot and the
 // live tab show one view.
 func PrepareJS() string { return prepareJS }
+
+// NativePageJS runs in the isolated script world of a desktop session page.
+func NativePageJS() string { return prepareJS + "\n" + pickerJS }
 
 //go:embed xsrf.js
 var xsrfJS string
@@ -110,17 +113,20 @@ type previewKey struct {
 type Server struct {
 	mu     sync.Mutex
 	byHost map[previewKey]*proxy
+	native map[previewKey]*proxy
 	closed bool
 }
 
 type proxy struct {
-	addr   string
-	srv    *http.Server
-	cancel context.CancelFunc
+	listener net.Listener
+	addr     string
+	token    string
+	srv      *http.Server
+	cancel   context.CancelFunc
 }
 
 // New returns an empty Server.
-func New() *Server { return &Server{byHost: map[previewKey]*proxy{}} }
+func New() *Server { return &Server{byHost: map[previewKey]*proxy{}, native: map[previewKey]*proxy{}} }
 
 // Open returns the proxied address for target, starting a listener for its
 // origin when there is none. The path and query are kept, so the pane opens
@@ -153,20 +159,28 @@ func (s *Server) Open(session, target string) (string, error) {
 }
 
 // Retain closes listeners whose upstream origin the daemon no longer reports.
-func (s *Server) Retain(owns func(session, origin string) bool) {
+func (s *Server) Retain(owns func(session, origin string) bool) (retired []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for key, p := range s.byHost {
-		if !owns(key.session, key.origin) {
-			p.close()
-			delete(s.byHost, key)
+	for _, listeners := range []map[previewKey]*proxy{s.byHost, s.native} {
+		for key, p := range listeners {
+			if !owns(key.session, key.origin) {
+				p.close()
+				if p.token != "" {
+					retired = append(retired, p.token)
+				}
+				delete(listeners, key)
+			}
 		}
 	}
+	return retired
 }
 
 func (p *proxy) close() {
 	// ReverseProxy also needs cancellation for hijacked WebSocket connections.
 	p.cancel()
+	// Serve may still be starting when a snapshot retires this origin.
+	_ = p.listener.Close()
 	_ = p.srv.Close()
 }
 
@@ -175,9 +189,11 @@ func (s *Server) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
-	for k, p := range s.byHost {
-		p.close()
-		delete(s.byHost, k)
+	for _, listeners := range []map[previewKey]*proxy{s.byHost, s.native} {
+		for k, p := range listeners {
+			p.close()
+			delete(listeners, k)
+		}
 	}
 }
 
@@ -190,7 +206,7 @@ func (s *Server) start(origin *url.URL) (*proxy, error) {
 	// identically named session cookies apart without leaving loopback.
 	addr := net.JoinHostPort("p-"+strings.ToLower(rand.Text())+".localhost", strconv.Itoa(ln.Addr().(*net.TCPAddr).Port))
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &proxy{addr: addr, cancel: cancel}
+	p := &proxy{addr: addr, listener: ln, cancel: cancel}
 	self := &url.URL{Scheme: "http", Host: addr}
 	rewritePage := htmlPageRewriter(origin, self)
 	rp := &httputil.ReverseProxy{

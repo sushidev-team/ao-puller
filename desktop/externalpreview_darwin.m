@@ -3,6 +3,7 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
+#import "sessionpreview_darwin.h"
 
 static BOOL webURL(NSURL *url) {
     return url.host.length && !url.user && !url.password &&
@@ -16,6 +17,7 @@ static NSArray<NSString *> *observedPageKeys(void) {
 @interface LolaExternalPreview : NSObject <WKScriptMessageHandler, WKScriptMessageHandlerWithReply, WKUIDelegate, WKNavigationDelegate>
 @property(nonatomic, weak) WKWebView *host;
 @property(nonatomic, copy) NSString *debugSource;
+@property(nonatomic, copy) NSString *pageSource;
 @property(nonatomic, weak) WKWebView *debugPage;
 @property(nonatomic, copy) NSString *debugToken;
 @property(nonatomic, strong) NSMutableDictionary<NSNumber *, WKWebView *> *tabs;
@@ -23,11 +25,54 @@ static NSArray<NSString *> *observedPageKeys(void) {
 @end
 
 @implementation LolaExternalPreview
+- (void)retireSessionPages:(NSNotification *)note {
+    for (NSNumber *key in self.tabs.allKeys) {
+        LolaSessionPage *page = (id)self.tabs[key];
+        if (![page isKindOfClass:LolaSessionPage.class] || ![page.storeToken isEqual:note.object]) continue;
+        [self send:page data:@{@"type":@"error", @"message":@"This session no longer reports this dev server."}];
+        [self removeTab:key];
+    }
+}
+
+- (void)loadSessionPage:(NSDictionary *)route tab:(NSNumber *)tab args:(NSDictionary *)args API_AVAILABLE(macos(14.0)) {
+    NSURL *url = [NSURL URLWithString:route[@"url"]];
+    if (!webURL(url)) return;
+    [self removeTab:tab];
+    WKWebsiteDataStore *store = lolaSessionStore(route);
+    if (!store) {
+        [self emit:@{@"id":tab, @"instance":args[@"instance"], @"type":@"error", @"message":@"This dev server changed. Reopen its preview."}];
+        return;
+    }
+    WKWebViewConfiguration *config = [WKWebViewConfiguration new];
+    config.websiteDataStore = store;
+    WKContentWorld *world = WKContentWorld.defaultClientWorld;
+    NSString *source = [@"(()=>{const lolaNativePage={post:m=>webkit.messageHandlers.lolaPageEvent.postMessage(m),listen:f=>globalThis.lolaReceive=f};" stringByAppendingFormat:@"%@\n})();", self.pageSource];
+    WKUserScript *script = [[WKUserScript alloc] initWithSource:source injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:YES inContentWorld:world];
+    [config.userContentController addUserScript:script];
+    [config.userContentController addScriptMessageHandler:self contentWorld:world name:@"lolaPageEvent"];
+    LolaSessionPage *local = [[LolaSessionPage alloc] initWithFrame:NSMakeRect(0,0,800,600) configuration:config];
+    local.site = url;
+    local.storeToken = route[@"token"];
+    local.instance = args[@"instance"];
+    local.picker = script;
+    local.hidden = YES;
+    local.navigationDelegate = self;
+    local.UIDelegate = self;
+    self.tabs[tab] = local;
+    [self.host addSubview:local];
+    for (NSString *key in observedPageKeys()) [local addObserver:self forKeyPath:key options:0 context:NULL];
+    [local loadRequest:[NSURLRequest requestWithURL:url]];
+}
+
 - (void)send:(WKWebView *)page data:(NSDictionary *)data {
     NSNumber *tab = [self.tabs allKeysForObject:page].firstObject;
     if (!tab) return;
     NSMutableDictionary *detail = data.mutableCopy;
     detail[@"id"] = tab;
+    if ([page isKindOfClass:LolaSessionPage.class]) detail[@"instance"] = ((LolaSessionPage *)page).instance;
+    [self emit:detail];
+}
+- (void)emit:(NSDictionary *)detail {
     [self.host callAsyncJavaScript:@"window.dispatchEvent(new CustomEvent('lola-external-preview', {detail}))"
         arguments:@{@"detail":detail} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
 }
@@ -44,6 +89,7 @@ static NSArray<NSString *> *observedPageKeys(void) {
 - (void)webView:(WKWebView *)page didFinishNavigation:(WKNavigation *)navigation {
     NSURL *url = page.URL;
     if (!webURL(url)) return;
+    if ([page isKindOfClass:LolaSessionPage.class]) { [self send:page data:@{@"type":@"loaded"}]; return; }
     [page evaluateJavaScript:@"document.querySelector('link[rel~=\"icon\" i][href]')?.href?.slice(0, 32769) || ''"
         inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld completionHandler:^(id icon, NSError *error) {
         if (!error && [page.URL isEqual:url] && [icon isKindOfClass:NSString.class])
@@ -54,6 +100,13 @@ static NSArray<NSString *> *observedPageKeys(void) {
 - (void)webView:(WKWebView *)page decidePolicyForNavigationAction:(WKNavigationAction *)action
         decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
     NSURL *url = action.request.URL;
+    if ([page isKindOfClass:LolaSessionPage.class] && action.targetFrame.mainFrame &&
+        ![(LolaSessionPage *)page owns:url]) {
+        if (!page.hidden && webURL(url) && action.navigationType == WKNavigationTypeLinkActivated)
+            [self send:page data:@{@"type":@"new-tab", @"url":url.absoluteString}];
+        decide(WKNavigationActionPolicyCancel);
+        return;
+    }
     if (action.targetFrame && action.navigationType == WKNavigationTypeLinkActivated &&
         ((action.modifierFlags & NSEventModifierFlagCommand) || action.buttonNumber == 2) && webURL(url)) {
         if (!page.hidden) [self send:page data:@{@"type":@"new-tab", @"url":url.absoluteString}];
@@ -62,6 +115,14 @@ static NSArray<NSString *> *observedPageKeys(void) {
     }
     decide((webURL(url) || (!action.targetFrame.mainFrame && [url.absoluteString isEqual:@"about:blank"]))
            ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+}
+
+- (void)webView:(WKWebView *)page decidePolicyForNavigationResponse:(WKNavigationResponse *)response
+        decisionHandler:(void (^)(WKNavigationResponsePolicy))decide {
+    if ([page isKindOfClass:LolaSessionPage.class] && response.forMainFrame && ![(LolaSessionPage *)page owns:response.response.URL]) {
+        [self send:page data:@{@"type":@"error", @"message":@"The dev server redirected outside this session’s preview."}];
+        decide(WKNavigationResponsePolicyCancel);
+    } else decide(WKNavigationResponsePolicyAllow);
 }
 
 - (WKWebView *)webView:(WKWebView *)page createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration
@@ -81,7 +142,9 @@ static NSArray<NSString *> *observedPageKeys(void) {
 - (void)stopDebugging {
     WKWebView *page = self.debugPage;
     if (!page) return;
-    [page.configuration.userContentController removeAllUserScripts]; // Only our optional debug bootstrap.
+    [page.configuration.userContentController removeAllUserScripts];
+    if ([page isKindOfClass:LolaSessionPage.class])
+        [page.configuration.userContentController addUserScript:((LolaSessionPage *)page).picker];
     [page callAsyncJavaScript:@"if(window.__lolaTools?.token === token){window.__lolaTools.run({op:'close'}); delete window.__lolaTools}"
         arguments:@{@"token":self.debugToken} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
     self.debugPage = nil;
@@ -94,6 +157,22 @@ static NSArray<NSString *> *observedPageKeys(void) {
         reply(nil, @"Invalid preview tools request."); return;
     }
     NSDictionary *args = msg.body;
+    if ([msg.name isEqual:@"lolaSessionSnapshot"]) {
+        LolaSessionPage *page = (id)self.tabs[args[@"id"]];
+        if (![page isKindOfClass:LolaSessionPage.class] || page.hidden || ![page.instance isEqual:args[@"instance"]] ||
+            ![page owns:page.URL] || NSIsEmptyRect(page.bounds)) { reply(nil, @"Preview is unavailable."); return; }
+        WKSnapshotConfiguration *config = [WKSnapshotConfiguration new];
+        config.snapshotWidth = @(MIN(1600, NSWidth(page.bounds)));
+        [page takeSnapshotWithConfiguration:config completionHandler:^(NSImage *image, NSError *error) {
+            CGImageRef pixels = [image CGImageForProposedRect:NULL context:nil hints:nil];
+            if (!pixels || error || self.tabs[args[@"id"]] != page) { reply(nil, @"Preview changed."); return; }
+            NSData *jpg = [[[NSBitmapImageRep alloc] initWithCGImage:pixels] representationUsingType:NSBitmapImageFileTypeJPEG
+                properties:@{NSImageCompressionFactor:@0.85}];
+            if (!jpg.length || jpg.length > 8*1024*1024) { reply(nil, @"Preview image unavailable."); return; }
+            reply([jpg base64EncodedStringWithOptions:0], nil);
+        }];
+        return;
+    }
     if ([msg.name isEqual:@"lolaAnnotationSnapshot"]) {
         // The host computes the crop from its own drawing surface. CSS pixels
         // differ from view points at non-default Lola window zoom.
@@ -147,6 +226,9 @@ static NSArray<NSString *> *observedPageKeys(void) {
     WKWebView *page = self.tabs[tab];
     if (page && page == self.debugPage) [self stopDebugging];
     for (NSString *key in observedPageKeys()) [page removeObserver:self forKeyPath:key];
+    if ([page isKindOfClass:LolaSessionPage.class]) {
+        [page.configuration.userContentController removeScriptMessageHandlerForName:@"lolaPageEvent" contentWorld:WKContentWorld.defaultClientWorld];
+    }
     [page stopLoading];
     [page removeFromSuperview];
     [self.tabs removeObjectForKey:tab];
@@ -154,12 +236,46 @@ static NSArray<NSString *> *observedPageKeys(void) {
 }
 
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
+    if ([message.name isEqual:@"lolaPageEvent"]) {
+        LolaSessionPage *page = (id)message.webView;
+        if ([page isKindOfClass:LolaSessionPage.class] && message.frameInfo.mainFrame &&
+            [page owns:message.frameInfo.request.URL] && [message.body isKindOfClass:NSDictionary.class])
+            [self send:page data:@{@"type":@"picker", @"instance":page.instance, @"message":message.body}];
+        return;
+    }
     if (!message.frameInfo.mainFrame || message.webView != self.host || ![message.body isKindOfClass:NSDictionary.class]) return;
     NSDictionary *args = message.body;
     NSNumber *tab = args[@"id"];
     if (![tab isKindOfClass:NSNumber.class]) return;
     NSString *action = args[@"action"];
     WKWebView *page = self.tabs[tab];
+    if ([message.name isEqual:@"lolaSessionPreview"]) {
+        if (@available(macOS 14.0, *)) {
+            NSDictionary *route = args[@"route"];
+            if ([action isEqual:@"load"] && route) {
+                [self loadSessionPage:route tab:tab args:args];
+                return;
+            }
+            LolaSessionPage *local = (id)page;
+            if (![local isKindOfClass:LolaSessionPage.class] || ![args[@"instance"] isEqual:local.instance]) return;
+            if ([action isEqual:@"place"]) { [local placeIn:self.host geometry:args]; return; }
+            if ([action isEqual:@"command"]) {
+                // Check the location in the destination JS context as well. A
+                // navigation can commit between enqueue and execution.
+                [local callAsyncJavaScript:@"if(location.origin === origin) globalThis.lolaReceive?.(cmd)"
+                    arguments:@{@"origin":args[@"origin"], @"cmd":args[@"cmd"]} inFrame:nil
+                    inContentWorld:WKContentWorld.defaultClientWorld completionHandler:nil];
+                return;
+            }
+            if ([action isEqual:@"host-focus"]) { if (!local.hidden) [local.window makeFirstResponder:self.host]; return; }
+            if ([action isEqual:@"focus"]) { [local.window makeFirstResponder:local]; return; }
+        }
+    }
+    if (![message.name isEqual:@"lolaSessionPreview"] && [page isKindOfClass:LolaSessionPage.class]) {
+        if (![action isEqual:@"load"]) return;
+        [self removeTab:tab];
+        page = nil;
+    }
     if ([action isEqual:@"close"]) { [self removeTab:tab]; return; }
     if ([action isEqual:@"hide"]) { page.hidden = YES; return; }
     if ([action isEqual:@"back"]) { if (page.canGoBack) [page goBack]; return; }
@@ -194,12 +310,18 @@ static NSArray<NSString *> *observedPageKeys(void) {
 }
 @end
 
-void lolaInstallExternalPreview(WKWebView *host, NSString *debugSource) {
+void lolaInstallExternalPreview(WKWebView *host, NSString *debugSource, NSString *pageSource) {
     static char key;
     if (!host || objc_getAssociatedObject(host, &key)) return;
     LolaExternalPreview *browser = [LolaExternalPreview new];
     browser.host = host;
     browser.debugSource = debugSource;
+    browser.pageSource = pageSource;
+    [NSNotificationCenter.defaultCenter addObserver:browser selector:@selector(retireSessionPages:) name:@"LolaPreviewRetired" object:nil];
+    if (@available(macOS 14.0, *)) {
+        [host.configuration.userContentController addScriptMessageHandler:browser name:@"lolaSessionPreview"];
+        [host.configuration.userContentController addScriptMessageHandlerWithReply:browser contentWorld:WKContentWorld.pageWorld name:@"lolaSessionSnapshot"];
+    }
     [host.configuration.userContentController addScriptMessageHandlerWithReply:browser contentWorld:WKContentWorld.pageWorld name:@"lolaAnnotationSnapshot"];
     [host.configuration.userContentController addScriptMessageHandlerWithReply:browser contentWorld:WKContentWorld.pageWorld name:@"lolaPreviewTools"];
     browser.tabs = [NSMutableDictionary new];

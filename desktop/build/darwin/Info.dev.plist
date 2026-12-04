@@ -28,10 +28,21 @@
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
-		<!-- The embedded preview assigns each session and upstream its own
-		     loopback hostname (p-<id>.localhost) for cookie isolation. -->
+		<!-- HTTP dev origins supported by the session preview. -->
 		<key>NSExceptionDomains</key>
 		<dict>
+			<key>test</key>
+			<dict>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+			<key>host.docker.internal</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
 			<key>localhost</key>
 			<dict>
 				<key>NSIncludesSubdomains</key>

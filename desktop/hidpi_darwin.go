@@ -4,10 +4,11 @@ package main
 
 /*
 #cgo CFLAGS: -x objective-c -fobjc-arc
-#cgo LDFLAGS: -framework Cocoa -framework WebKit
+#cgo LDFLAGS: -framework Cocoa -framework WebKit -framework Network -framework QuartzCore
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
-void lolaInstallExternalPreview(WKWebView *host, NSString *debugSource);
+void lolaSetNativeLease(const char *token, const char *url, const char *port);
+void lolaInstallExternalPreview(WKWebView *host, NSString *debugSource, NSString *pageSource);
 
 // _setOverrideDeviceScaleFactor: is a private WKWebView SPI (used by Electron,
 // Playwright) that forces window.devicePixelRatio to a given value. Wails serves
@@ -43,12 +44,12 @@ static id lolaWebView(id window) {
     return webView;
 }
 
-static void lolaConfigureWebView(id window, NSString *debugSource) {
+static void lolaConfigureWebView(id window, NSString *debugSource, NSString *pageSource) {
     id webView = lolaWebView(window);
     if (webView == nil) {
         return;
     }
-    lolaInstallExternalPreview(webView, debugSource);
+    lolaInstallExternalPreview(webView, debugSource, pageSource);
     // Prefer the window's actual screen (correct after a move to a different-DPI
     // display); mainScreen only as a fallback before the window is placed.
     NSScreen *screen = [(NSWindow *)window screen];
@@ -66,17 +67,18 @@ static void lolaConfigureWebView(id window, NSString *debugSource) {
     }
 }
 
-void lolaConfigureWindow(void *nsWindowPtr, const char *debugScript) {
+void lolaConfigureWindow(void *nsWindowPtr, const char *debugScript, const char *pageScript) {
     if (nsWindowPtr == NULL) {
         return;
     }
     NSString *source = [NSString stringWithUTF8String:debugScript];
+    NSString *pageSource = [NSString stringWithUTF8String:pageScript];
     id window = (__bridge id)nsWindowPtr;
     if ([NSThread isMainThread]) {
-        lolaConfigureWebView(window, source);
+        lolaConfigureWebView(window, source, pageSource);
     } else {
         dispatch_async(dispatch_get_main_queue(), ^{
-            lolaConfigureWebView(window, source);
+            lolaConfigureWebView(window, source, pageSource);
         });
     }
 }
@@ -124,7 +126,9 @@ func configureNativeWebView(nsWindow unsafe.Pointer) {
 	if nsWindow != nil {
 		source := C.CString(preview.DebuggerJS)
 		defer C.free(unsafe.Pointer(source))
-		C.lolaConfigureWindow(nsWindow, source)
+		page := C.CString(preview.NativePageJS())
+		defer C.free(unsafe.Pointer(page))
+		C.lolaConfigureWindow(nsWindow, source, page)
 	}
 }
 
@@ -135,4 +139,15 @@ func setPageZoom(nsWindow unsafe.Pointer, factor float64) {
 	if nsWindow != nil {
 		C.lolaSetPageZoom(nsWindow, C.double(factor))
 	}
+}
+
+// The data store and direct loopback pages expire with their daemon-owned origin.
+func setNativeLease(token, url, port string) {
+	value := C.CString(token)
+	site := C.CString(url)
+	relay := C.CString(port)
+	defer C.free(unsafe.Pointer(value))
+	defer C.free(unsafe.Pointer(site))
+	defer C.free(unsafe.Pointer(relay))
+	C.lolaSetNativeLease(value, site, relay)
 }

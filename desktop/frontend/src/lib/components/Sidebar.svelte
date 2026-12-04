@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
   import { nav } from "$lib/nav.svelte";
+  import { updates } from "$lib/update.svelte";
   import { reflowGridRows } from "$lib/reflow";
   import LolaLogo from "./LolaLogo.svelte";
   import Button from "./Button.svelte";
@@ -96,6 +97,9 @@
        here would be neither draggable nor reliably clickable. -->
   <div class="drag flex min-w-0 items-center gap-2 overflow-hidden pr-3 pl-[82px]">
     <LolaLogo class="h-[18px] w-auto shrink-0" />
+    {#if updates.isDev}
+      <span class="shrink-0 rounded border border-accent/35 bg-accent/10 px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold tracking-wide text-accent-ink">Dev</span>
+    {/if}
     <Button
       icon
       class="ml-auto opacity-0 transition-opacity group-hover/side:opacity-100 focus-visible:opacity-100"

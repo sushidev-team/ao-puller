@@ -66,7 +66,7 @@ LABEL org.opencontainers.image.title="lola-sandbox" \
       dev.sushi.lola.codex-version="${CODEX_VERSION}" \
       dev.sushi.lola.opencode-version="${OPENCODE_VERSION}"
 RUN apt-get update \
- && apt-get install -y --no-install-recommends bash ca-certificates curl gh git jq less openssh-client procps ripgrep unzip xz-utils \
+ && apt-get install -y --no-install-recommends bash ca-certificates curl gh git jq less libatomic1 openssh-client procps ripgrep unzip xz-utils \
  && rm -rf /var/lib/apt/lists/* \
  && useradd -m -u 1000 -s /bin/bash lola \
  && install -d -o lola -g lola /home/lola/.cache

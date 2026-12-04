@@ -50,6 +50,25 @@ describe('conversation overview', () => {
     } finally { shells.mockRestore(); }
   });
 
+  it('places each terminal after its project links, including projects still waiting for a URL', async () => {
+    const id = freshSession({
+      stack: true, devActive: true, devCommands: ['web: serve', 'web: watch', 'api: serve'],
+      apps: [{ name: 'web', label: 'Storefront', devUrls: ['http://localhost:3000'] }, { name: 'api', label: 'Catalog API' }],
+    });
+    const tabs = [1, 2, 3].map(n => `${id}-dev-${n}`);
+    const shells = vi.spyOn(terms, 'shellsFor').mockReturnValue(tabs);
+    try {
+      render(SessionSide, { sessionId: id });
+      const buttons = within(screen.getByRole('list', { name: 'Storefront' })).getAllByRole('button');
+      expect(buttons.map(b => b.textContent?.trim())).toEqual(['localhost:3000', '', '']);
+      expect(buttons[1]).toHaveAccessibleName('View output for web: serve');
+      expect(buttons[2]).toHaveAccessibleName('View output for web: watch');
+      const api = within(screen.getByRole('list', { name: 'Catalog API' }));
+      await fireEvent.click(api.getByRole('button', { name: 'View output for api: serve' }));
+      expect(terms.activeTab(id)).toBe(tabs[2]);
+    } finally { shells.mockRestore(); }
+  });
+
   it('shows progress reported by the agent', async () => {
     const id = freshSession({ worktree: '/w', board: {
       updatedAt: new Date().toISOString(), hasProgress: true, percent: 40,
@@ -431,6 +450,41 @@ it('starts a shell’s agent on Send and retains newer drafts and unrelated revi
     expect(feedback.elementsFor(id).map(e => e.note)).toEqual(['A later comment']);
     expect(feedback.noteFor(id)).toBe('Separate code review');
   } finally { preview.close(); launch.mockRestore(); refresh.mockRestore(); }
+});
+
+it('sends a native page comment from its original URL and ignores a retired page', async () => {
+  const url = 'http://127.0.0.1:20034/cp/team', origin = new URL(url).origin;
+  const id = freshSession({ devUrls: [origin] });
+  vi.mocked(PreviewService.OpenNative).mockResolvedValueOnce({ url, port:'45123', token:'test-token' });
+  const postMessage = vi.fn();
+  vi.stubGlobal('webkit', { messageHandlers: { lolaSessionPreview: { postMessage } } });
+  vi.mocked(DaemonService.SendFeedback).mockResolvedValueOnce({ queued:true } as never);
+  const refresh = vi.spyOn(store, 'refresh').mockResolvedValue();
+  const component = render(SessionPreview, {inline:{sessionId:id,url}});
+  try {
+    expect(await screen.findByLabelText('Preview of 127.0.0.1:20034/cp/team')).toBeInstanceOf(HTMLCanvasElement);
+    const open = postMessage.mock.calls.map(([m]) => m).find(m => m.action === 'load');
+    expect(open.route.url).toBe(url);
+    const say = (message: object, instance = open.instance) => fireEvent(window, new CustomEvent('lola-external-preview', {
+      detail:{id:open.id,instance,type:'picker',message:{source:'lola-preview',documentId:'blueprint',...message}},
+    }));
+    const picker = screen.getByRole('button',{name:'Comment on element'});
+    await say({type:'ready',url}, 'retired');
+    expect(picker).toBeDisabled();
+    await say({type:'ready',url});
+    await fireEvent.click(picker);
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ action:'command', origin, cmd:expect.objectContaining({type:'pick',on:true}) }));
+    await say({type:'mode',picking:true});
+    await say({type:'pick',url,selector:'#save'});
+    const note = screen.getByRole('textbox',{name:'Element comment'});
+    await fireEvent.input(note,{target:{value:'Rename the save button'}});
+    await fireEvent.keyDown(note,{key:'Enter',metaKey:true,shiftKey:true});
+    await waitFor(() => expect(DaemonService.SendFeedback).toHaveBeenCalledWith(expect.objectContaining({
+      session:id,elements:[expect.objectContaining({url,selector:'#save',note:'Rename the save button'})],
+    })));
+    component.unmount();
+    expect(postMessage).toHaveBeenCalledWith({id:open.id,instance:open.instance,action:'close'});
+  } finally { refresh.mockRestore(); vi.unstubAllGlobals(); }
 });
 
 it('keeps annotations after a failed launch and reuses a live agent tab on retry', async () => {

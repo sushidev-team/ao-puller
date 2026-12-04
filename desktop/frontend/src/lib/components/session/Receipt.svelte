@@ -41,6 +41,7 @@
       <Icon name={stopped ? 'pause' : 'check'} size={14} />{status}
     </span>
     <span class="cv-receipt-meta num">{#each metadata as item}<span>{item}</span>{/each}</span>
+    {#if clock}<time class="num whitespace-nowrap">{clock}</time>{/if}
     {#if canDiff}
       <span class="flex items-center gap-1 transition-opacity duration-100 {latest ? '' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}" data-receipt-actions>
         {#if session}<Button size="xs" onclick={() => ssh.openChanges(session, seq)}>View changes</Button>{/if}
@@ -49,10 +50,7 @@
           <Button size="xs" onclick={() => checkpoints.askFork(sessionId, turn, (id) => nav.openSession(id))}>Fork</Button>
         {/if}
       </span>
-    {:else}
-      <span></span>
     {/if}
-    {#if clock}<time class="num whitespace-nowrap">{clock}</time>{/if}
   </div>
   {#if files?.files.length}
     <ul class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 text-sm" data-receipt-files>

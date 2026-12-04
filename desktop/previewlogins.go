@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/sushidev-team/lola/internal/devlogin"
 	"github.com/sushidev-team/lola/internal/preview"
@@ -90,7 +91,11 @@ func (s *PreviewService) loginStore(session, url, project, frameOrigin string) (
 	if owner != project {
 		return devlogin.Store{}, errors.New("this address changed projects; reopen Test logins")
 	}
-	if frameOrigin != "" {
+	if token, native := strings.CutPrefix(frameOrigin, "native:"); native {
+		if !s.srv.NativeActive(session, url, token) {
+			return devlogin.Store{}, errors.New("reload the preview before signing in")
+		}
+	} else if frameOrigin != "" {
 		current, err := s.srv.Open(session, url)
 		if err != nil {
 			return devlogin.Store{}, err

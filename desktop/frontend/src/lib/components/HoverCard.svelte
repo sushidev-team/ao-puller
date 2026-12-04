@@ -52,6 +52,7 @@
      action, so the hover handlers only reveal a description. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
 <span
+  data-tooltip-trigger
   bind:this={anchor}
   class={cls}
   tabindex="0"

@@ -11,13 +11,21 @@ type TooltipContent = string | { text: string; commit?: CommitTooltipDetails; re
 const colors = { plain: '', kw: 'text-magenta', str: 'text-good', com: 'text-faint', num: 'text-orange', flag: 'text-info', var: 'text-orange', cmd: 'text-accent-ink', path: 'text-ink-2' };
 /** Text-only rendering, with enough hover tolerance to enter and scroll the preview. */
 export function tooltip(node: HTMLElement, content: TooltipContent) {
+  node.setAttribute('data-tooltip-trigger', '');
+  const binding = bindTooltip(node, content);
+  return {
+    update: binding.update,
+    destroy() { binding.destroy(); node.removeAttribute('data-tooltip-trigger'); },
+  };
+}
+
+function bindTooltip(node: HTMLElement, content: TooltipContent, delegated = false) {
   // Pointer previews can belong to one cell while keyboard focus stays on its row.
   const hoverNode = typeof content !== 'string' && content.hoverTarget ? node.querySelector<HTMLElement>(content.hoverTarget) ?? node : node;
   let tip: HTMLDivElement | undefined;
   let iconComponents: ReturnType<typeof mount>[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   let leaveTimer: ReturnType<typeof setTimeout> | undefined;
-  const previous = node.getAttribute('aria-describedby');
   let pointer: { x: number; y: number } | undefined;
   function track(event: MouseEvent) { if (!tip) pointer = { x: event.clientX, y: event.clientY }; }
   function hide() {
@@ -26,12 +34,16 @@ export function tooltip(node: HTMLElement, content: TooltipContent) {
     clearTimeout(leaveTimer);
     for (const component of iconComponents) void unmount(component);
     iconComponents = [];
-    tip?.remove(); tip = undefined;
-    if (previous) node.setAttribute('aria-describedby', previous);
-    else node.removeAttribute('aria-describedby');
+    if (tip) {
+      const ids = (node.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(id => id && id !== tip!.id);
+      if (ids.length) node.setAttribute('aria-describedby', ids.join(' '));
+      else node.removeAttribute('aria-describedby');
+      tip.remove();
+      tip = undefined;
+    }
   }
   function stay() { clearTimeout(leaveTimer); }
-  function leave() { clearTimeout(timer); leaveTimer = setTimeout(hide, 160); }
+  function leave() { clearTimeout(timer); clearTimeout(leaveTimer); leaveTimer = setTimeout(hide, 160); }
   function render() {
     if (tip) { stay(); return; }
     hide();
@@ -40,7 +52,7 @@ export function tooltip(node: HTMLElement, content: TooltipContent) {
     dismissActive?.();
     dismissActive = hide;
     tip = document.createElement('div');
-    tip.className = 'cv-tooltip';
+    tip.className = language === 'text' ? 'cv-tooltip' : 'cv-tooltip cv-tooltip-code';
     if (node.hasAttribute('data-tooltip-compact')) tip.classList.add('cv-tooltip-compact');
     tip.id = `cv-tooltip-${++sequence}`;
     tip.setAttribute('role', 'tooltip');
@@ -76,7 +88,8 @@ export function tooltip(node: HTMLElement, content: TooltipContent) {
       const body = document.createElement('div');
       body.className = 'cv-tooltip-body';
       tip.append(body);
-      for (const token of syntaxTokens(text, language)) {
+      if (language === 'text') body.textContent = text;
+      else for (const token of syntaxTokens(text, language)) {
         if (token.kind === 'plain') body.append(document.createTextNode(token.text));
         else {
           const span = document.createElement('span');
@@ -117,7 +130,7 @@ export function tooltip(node: HTMLElement, content: TooltipContent) {
     tip.addEventListener('focusin', stay);
     tip.addEventListener('focusout', leave);
     document.body.append(tip);
-    node.setAttribute('aria-describedby', [previous, tip.id].filter(Boolean).join(' '));
+    node.setAttribute('aria-describedby', [node.getAttribute('aria-describedby'), tip.id].filter(Boolean).join(' '));
     const anchor = node.getBoundingClientRect();
     const rect = tip.getBoundingClientRect();
     const cursor = typeof content !== 'string' && content.anchor === 'pointer' ? pointer : undefined;
@@ -142,13 +155,13 @@ export function tooltip(node: HTMLElement, content: TooltipContent) {
   }
   function key(event: KeyboardEvent) { if (event.key === 'Escape') hide(); }
   function scroll(event: Event) { if (!(event.target instanceof Node) || !tip?.contains(event.target)) hide(); }
-  hoverNode.addEventListener('mouseenter', show);
+  if (!delegated) hoverNode.addEventListener('mouseenter', show);
   hoverNode.addEventListener('mousemove', track);
   node.addEventListener('contextmenu', hide);
   node.addEventListener('dragstart', hide);
-  hoverNode.addEventListener('mouseleave', leave);
+  if (!delegated) hoverNode.addEventListener('mouseleave', leave);
   if (typeof content === 'string' || content.focus !== false) {
-    node.addEventListener('focusin', show);
+    if (!delegated) node.addEventListener('focusin', show);
     node.addEventListener('focusout', leave);
   }
   node.addEventListener('click', hide);
@@ -156,11 +169,11 @@ export function tooltip(node: HTMLElement, content: TooltipContent) {
   window.addEventListener('scroll', scroll, true);
   window.addEventListener('resize', hide);
   return {
+    show, leave,
     update(value: TooltipContent) {
       if (JSON.stringify(value) === JSON.stringify(content)) return;
-      const visible = !!tip;
-      content = value; hide();
-      if (visible) render();
+      content = value;
+      if (tip) { hide(); render(); }
     },
     destroy() {
       hide();
@@ -170,5 +183,111 @@ export function tooltip(node: HTMLElement, content: TooltipContent) {
       node.removeEventListener('click', hide); window.removeEventListener('keydown', key);
       window.removeEventListener('scroll', scroll, true); window.removeEventListener('resize', hide);
     },
+  };
+}
+
+// Handle plain HTML titles at the app boundary, including controls mounted in
+// portals. Only the current target needs a binding. Rich tooltips own their
+// triggers, and documents displayed inside preview frames are separate roots.
+export function installTitleTooltips(root: HTMLElement) {
+  let active: { node: HTMLElement; binding: ReturnType<typeof bindTooltip> } | undefined;
+  let muted: { node: HTMLElement; text: string; label: boolean } | undefined;
+
+  // Only observe the masked attribute on the hovered element. Disconnect for
+  // our own writes so even an application update to an empty title is honored.
+  const titleChanges = new MutationObserver(refreshTitle);
+  function refreshTitle() {
+    if (!muted) return;
+    const { node } = muted;
+    const value = node.getAttribute('title');
+    if (muted.label && node.getAttribute('aria-label') === muted.text) {
+      if (value) node.setAttribute('aria-label', value);
+      else node.removeAttribute('aria-label');
+    } else muted.label = false;
+    if (active?.node === node) active.binding.update(value ?? '');
+    muted.text = value ?? '';
+    if (value === null) {
+      titleChanges.disconnect();
+      muted = undefined;
+    } else if (value) mask();
+  }
+  function mask() {
+    if (!muted) return;
+    titleChanges.disconnect();
+    muted.node.title = '';
+    titleChanges.observe(muted.node, { attributes: true, attributeFilter: ['title'] });
+  }
+  function restoreTitle() {
+    if (titleChanges.takeRecords().length) refreshTitle();
+    titleChanges.disconnect();
+    if (!muted) return;
+    const { node, text, label } = muted;
+    muted = undefined;
+    node.title = text;
+    if (label && node.getAttribute('aria-label') === text) node.removeAttribute('aria-label');
+  }
+
+  function release() {
+    active?.binding.destroy();
+    active = undefined;
+  }
+
+  function enter(event: Event) {
+    const target = event.target;
+    if (!(target instanceof Element) || target.closest('[role="tooltip"]')) return;
+    const pointer = event.type === 'pointerover';
+    if (pointer && (event as PointerEvent).pointerType === 'touch') return;
+    const owner = target.closest<HTMLElement>('[title]');
+    if (pointer && owner !== muted?.node) restoreTitle();
+    const text = owner && owner === muted?.node ? muted.text : owner?.title;
+    if (pointer && owner instanceof HTMLElement && text && !muted) {
+      // Some icon controls rely on title alone for their accessible name.
+      const label = owner.matches('button, a[href], input, textarea, select, [role="button"], iframe') &&
+        !owner.hasAttribute('aria-label') && !owner.hasAttribute('aria-labelledby') &&
+        !(owner as HTMLInputElement).labels?.length && !owner.textContent?.trim() && !owner.querySelector('img[alt]');
+      if (label) owner.setAttribute('aria-label', text);
+      muted = { node: owner, text, label };
+      mask();
+    }
+    const trigger = target.closest('[title], [data-tooltip-trigger]');
+    if (!text || !(owner instanceof HTMLElement) || trigger?.hasAttribute('data-tooltip-trigger')) {
+      if (trigger?.hasAttribute('data-tooltip-trigger')) release();
+      return;
+    }
+    if (active?.node !== owner) {
+      release();
+      active = { node: owner, binding: bindTooltip(owner, text, true) };
+    } else if (pointer && event instanceof MouseEvent && event.relatedTarget instanceof Node && owner.contains(event.relatedTarget)) {
+      return;
+    }
+    active.binding.show(event);
+  }
+
+  function out(event: PointerEvent) {
+    const next = event.relatedTarget;
+    if (muted && !(next instanceof Node && muted.node.contains(next))) restoreTitle();
+    if (active && event.target instanceof Node && active.node.contains(event.target) &&
+        !(next instanceof Node && active.node.contains(next))) active.binding.leave();
+  }
+
+  const observer = new MutationObserver(records => {
+    if (active && !root.contains(active.node)) release();
+    if (muted && !root.contains(muted.node)) restoreTitle();
+    // On keyboard focus the original title stays available to assistive technology.
+    if (active && active.node !== muted?.node && records.some(r => r.type === 'attributes' && r.target === active?.node)) {
+      active.binding.update(active.node.title);
+    }
+  });
+  observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] });
+  root.addEventListener('pointerover', enter, true);
+  root.addEventListener('pointerout', out, true);
+  root.addEventListener('focusin', enter, true);
+  return () => {
+    observer.disconnect();
+    root.removeEventListener('pointerover', enter, true);
+    root.removeEventListener('pointerout', out, true);
+    root.removeEventListener('focusin', enter, true);
+    release();
+    restoreTitle();
   };
 }

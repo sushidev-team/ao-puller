@@ -3,7 +3,7 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-li
 import NewSession from "./NewSession.svelte";
 import { store, type ProjectInfo } from "$lib/store.svelte";
 import { nav } from "$lib/nav.svelte";
-import { ConfigService } from "@bindings/desktop";
+import { ConfigService, ProjectGitService } from "@bindings/desktop";
 import { tick } from "svelte";
 
 const box = () => document.querySelector("textarea") as HTMLTextAreaElement;
@@ -15,6 +15,43 @@ beforeEach(() => {
   vi.spyOn(ConfigService,"GetProject").mockResolvedValue({branchPrefix:"feat/"} as never);
   vi.spyOn(ConfigService,"InspectPath").mockResolvedValue({branches:["main", "release", "feature/login"]} as never);
   nav.newSession("acme");
+});
+
+it.each([false, true])("opens the chosen existing worktree (sandboxed: %s)", async sandboxed => {
+  store.projects = [{...store.projects[0], sandboxed}];
+  const tree = {path:"/trees/login", branch:"feature/login", head:"abc", locked:false, blocked:false, prunable:false};
+  vi.spyOn(ProjectGitService, "Snapshot").mockResolvedValue({
+    path:"/code/acme", worktrees:[tree, {...tree, path:"/code/acme", branch:"main"}, {...tree, path:"/locked", locked:true}],
+  } as never);
+  const open = vi.spyOn(store, "openManual").mockResolvedValue(undefined);
+  render(NewSession);
+  await fireEvent.input(box(), {target:{value:"Review the changes"}});
+  await fireEvent.change(screen.getByLabelText("Location"), {target:{value:"checkout"}});
+  const picker = within(screen.getByLabelText("Worktree"));
+  expect(await picker.findByRole("option", {name:"feature/login"})).toHaveValue(tree.path);
+  expect(picker.getAllByRole("option")).toHaveLength(2);
+  expect(screen.getByRole("button", {name:"Start"})).toBeDisabled();
+  await fireEvent.change(screen.getByLabelText("Worktree"), {target:{value:tree.path}});
+  await fireEvent.click(screen.getByRole("button", {name:"Start"}));
+  expect(started(open)).toMatchObject({project:"acme", location:"checkout", path:tree.path, branch:"", agent:!sandboxed, prompt:sandboxed ? undefined : "Review the changes"});
+  await fireEvent.change(screen.getByLabelText("Location"), {target:{value:"worktree"}});
+  expect(box()).toHaveValue("Review the changes");
+});
+
+it("ignores worktrees returned for the previous project", async () => {
+  store.projects = [...store.projects, {...store.projects[0], name:"other", path:"/code/other"}];
+  const snapshot = vi.spyOn(ProjectGitService, "Snapshot");
+  let finish!: (value: never) => void;
+  snapshot.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }) as ReturnType<typeof ProjectGitService.Snapshot>)
+    .mockRejectedValueOnce(new Error("Repository unavailable"));
+  render(NewSession);
+  await fireEvent.change(screen.getByLabelText("Location"), {target:{value:"checkout"}});
+  await fireEvent.change(screen.getByLabelText("Project"), {target:{value:"other"}});
+  expect(await screen.findByRole("alert")).toHaveTextContent("Repository unavailable");
+  finish({path:"/code/acme", worktrees:[{path:"/old",branch:"old"}]} as never);
+  await tick();
+  expect(screen.queryByRole("option", {name:"old"})).toBeNull();
+  expect(screen.getByRole("button", {name:"Start"})).toBeDisabled();
 });
 
 it("prompt alone starts a session", async () => {

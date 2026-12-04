@@ -167,6 +167,7 @@
     createPullRequest: openPullRequest,
     openWorktree: (value) => chooseWorktree(value === configuredPath ? '' : value),
     openSession: (id) => openSession(id, project),
+    startSessionHere: (checkout) => nav.newSession(project, { checkout }),
     isManagedWorktree: (tree) => !!store.sessionForWorktree(tree.path),
     removeManagedWorktree: (tree, deleteBranch, onRemoved) => store.askRemoveManagedWorktree(tree.path, {branch: deleteBranch ? tree.branch : "", onRemoved}),
     viewCommit: showCommitDiff,

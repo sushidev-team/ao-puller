@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import ProjectGit from './ProjectGit.svelte';
+import NewSession from './NewSession.svelte';
 import ConfirmDialog from './ConfirmDialog.svelte';
 import { confirm } from '$lib/confirm.svelte';
-import { store } from '$lib/store.svelte';
+import { store, type ProjectInfo } from '$lib/store.svelte';
+import { nav } from '$lib/nav.svelte';
 import type { GitSnapshot } from '$lib/projectgit';
 
 const api = vi.hoisted(() => ({ SuggestConflictChoices:vi.fn(), ConflictDocument:vi.fn(), SaveConflict:vi.fn(), BranchPullRequests: vi.fn(), Snapshot: vi.fn(), CreateBranch: vi.fn(), CreateWorktree: vi.fn(), Identities: vi.fn(), Diff: vi.fn(), PrepareDiscard: vi.fn(), DiscardUnstaged: vi.fn(), Stage: vi.fn(), Unstage: vi.fn(), Commit: vi.fn(), BranchAction: vi.fn(), Stashes: vi.fn(), StashPush: vi.fn(), StashApply: vi.fn(), StashDrop: vi.fn(), Fetch: vi.fn(), Pull: vi.fn(), Push: vi.fn() }));
@@ -420,6 +422,36 @@ describe('Project Git workspace', () => {
       action:'delete-branch',source:'refs/heads/feature',sourceSHA:oldSHA,target:'',targetSHA:'',forceDeleteBranch:true,
     }));
   });
+  it.each([false, true])('starts a session in the selected checkout (sandboxed project: %s)', async sandboxed => {
+    const info = { name: project, path: '/repo', sandboxed } as ProjectInfo;
+    const projects = store.projects;
+    store.projects = [info];
+    try {
+      const launch = vi.spyOn(store, 'openManual').mockResolvedValue(undefined);
+      await open();
+      await fireEvent.click(screen.getByRole('button', {name:'Actions for worktree /repo-feature'}));
+      await fireEvent.click(await screen.findByRole('menuitem', {name:'Start session here…'}));
+      expect(nav.overlay).toBe('newsession');
+      render(NewSession);
+      const form = within(screen.getByRole('dialog', {name:'New session'}));
+      expect(form.getByText('/repo-feature')).toBeVisible();
+      expect(form.getByLabelText('Project')).toBeDisabled();
+      expect(form.queryByLabelText('Branch')).toBeNull();
+      if (sandboxed) {
+        expect(form.getByRole('option', {name:'Coding agent'})).toBeDisabled();
+      } else {
+        await fireEvent.input(form.getByRole('textbox', {name:/What should/}), {target:{value:'Review my local changes'}});
+      }
+      await fireEvent.click(form.getByRole('button', {name:'Start'}));
+      expect(launch).toHaveBeenCalledWith(expect.objectContaining({
+        project, location:'checkout', path:'/repo-feature', branch:'', existing:undefined,
+        agent:!sandboxed, prompt:sandboxed ? undefined : 'Review my local changes',
+      }));
+    } finally {
+      nav.closeOverlay();
+      store.projects = projects;
+    }
+  });
   it('opens removal dialogs from a protected branch and its worktree menu', async () => {
     const data = snapshot();
     data.worktrees[1].blocked = true;
@@ -435,6 +467,7 @@ describe('Project Git workspace', () => {
     expect(within(dialog).getByRole('button', {name:'Remove'})).toBeEnabled();
     await fireEvent.click(within(dialog).getByRole('button', {name:'Cancel'}));
     await fireEvent.contextMenu(screen.getByRole('button', {name:'feature /repo-feature'}));
+    expect(screen.queryByRole('menuitem', {name:'Start session here…'})).toBeNull();
     await fireEvent.click(await screen.findByRole('menuitem', {name:'Remove worktree and branch…'}));
     expect(await screen.findByRole('dialog', {name:'Remove worktree and branch?'})).toBeInTheDocument();
     expect(api.BranchAction).not.toHaveBeenCalled();

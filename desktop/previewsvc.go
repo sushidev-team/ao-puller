@@ -11,11 +11,8 @@ import (
 	"github.com/sushidev-team/lola/internal/protocol"
 )
 
-// PreviewService backs the session preview pane: it turns one of a session's
-// own dev URLs into a loopback address the pane can frame and pick elements in
-// (internal/preview). It never takes a URL on trust — the address must be one
-// the daemon derived for THAT session, or the pane would be a proxy into any
-// port on this Mac's loopback.
+// PreviewService authorizes original-origin WebKit pages and the iframe
+// fallback against the dev servers reported for the selected session.
 type PreviewService struct {
 	// Order opens and the desktop's regular snapshot reads so a late response
 	// cannot resurrect a listener after a newer snapshot retired its origin.
@@ -36,7 +33,10 @@ func (s *PreviewService) refreshSessions() (protocol.SessionsData, error) {
 func (s *PreviewService) snapshot() (protocol.SessionsData, error) {
 	d, err := s.sessions()
 	if err == nil {
-		s.srv.Retain(func(id, origin string) bool { return ownsPreviewOrigin(d, id, origin) })
+		retired := s.srv.Retain(func(id, origin string) bool { return ownsPreviewOrigin(d, id, origin) })
+		for _, token := range retired {
+			setNativeLease(token, "", "")
+		}
 	}
 	return d, err
 }
@@ -72,14 +72,36 @@ func (s *PreviewService) Open(session, url string) (string, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	d, err := s.snapshot()
-	if err != nil {
+	if err := s.authorize(session, url); err != nil {
 		return "", err
 	}
-	if ownsPreviewOrigin(d, session, url) {
-		return s.srv.Open(session, url)
+	return s.srv.Open(session, url)
+}
+
+// OpenNative opens an isolated session page on its original browser origin.
+func (s *PreviewService) OpenNative(session, url string) (preview.NativeRoute, error) {
+	url = strings.TrimSpace(url)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.authorize(session, url); err != nil {
+		return preview.NativeRoute{}, err
 	}
-	return "", errors.New("that address is not one of this session's dev servers")
+	route, err := s.srv.OpenNative(session, url)
+	if err == nil {
+		setNativeLease(route.Token, route.URL, route.Port)
+	}
+	return route, err
+}
+
+func (s *PreviewService) authorize(session, url string) error {
+	d, err := s.snapshot()
+	if err != nil {
+		return err
+	}
+	if ownsPreviewOrigin(d, session, url) {
+		return nil
+	}
+	return errors.New("that address is not one of this session's dev servers")
 }
 
 // sameOrigin reports whether a page lives on a dev server the session owns. A

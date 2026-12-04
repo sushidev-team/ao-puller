@@ -19,6 +19,7 @@
       { kind: "edit", label: "edits", n: tools.filter(t => t.tool.category === "edit").length },
       { kind: "read", label: "reads", n: tools.filter(t => t.tool.category === "read").length },
       { kind: "other", label: "calls", n: tools.filter(t => !["run", "edit", "read"].includes(t.tool.category)).length },
+      { kind: "event", label: "events", n: rows.filter(row => row.kind === "origin").length },
       { kind: "note", label: "updates", n: rows.filter(row => row.kind === "prose").length },
     ].filter(c => c.n > 0);
   });
@@ -38,7 +39,7 @@
       <span class="cv-activity-counts">
         {#each counts as count (count.kind)}
           <span class="cv-activity-chip" data-category={count.kind}>
-            <Icon name={count.kind === 'run' ? 'terminal' : count.kind === 'edit' ? 'pencil' : count.kind === 'read' ? 'search' : count.kind === 'note' ? 'message-square-text' : 'code'}  />
+            <Icon name={count.kind === 'run' ? 'terminal' : count.kind === 'edit' ? 'pencil' : count.kind === 'read' ? 'search' : count.kind === 'note' ? 'message-square-text' : count.kind === 'event' ? 'clock' : 'code'}  />
             <strong>{count.n}</strong> {count.n === 1 ? count.label.slice(0, -1) : count.label}
           </span>
         {/each}

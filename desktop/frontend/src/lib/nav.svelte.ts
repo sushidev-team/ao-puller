@@ -59,10 +59,12 @@ function readAside(): boolean {
   }
 }
 
+type SessionLocation = "worktree" | "main" | "temporary" | { checkout: string };
+
 class Nav {
-  sessionLocation = $state<"worktree" | "main" | "temporary">("worktree");
+  sessionLocation = $state<SessionLocation>("worktree");
   sessionAgent = $state(true);
-  newSession(project = "", location: "worktree" | "main" | "temporary" = "worktree", agent = true) {
+  newSession(project = "", location: SessionLocation = "worktree", agent = true) {
     this.sessionLocation = project ? location : "temporary";
     this.sessionAgent = project ? agent : false;
     this.openOverlay("newsession", project);

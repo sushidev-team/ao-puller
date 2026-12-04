@@ -251,10 +251,22 @@ export function optionChoices(rows: LedgerRow[]): OptionChoice[] | null {
   return out;
 }
 
+// Promote only an explicit handoff label at a sentence boundary. The preceding
+// sentence stays in place, and code, quotes and list examples stay as written.
+function handoff(block: RichBlock): RichBlock[] {
+  if (block.kind !== "p" && block.kind !== "lead" && block.kind !== "question") return [block];
+  const match = /(^|[.!?]\s+)(?:\*\*)?(Left for you|Action required|Your next step|Für dich offen)(?::\*\*|\*\*:|:)\s+(\S[\s\S]*)$/i.exec(block.text);
+  if (!match) return [block];
+  const before = block.text.slice(0, match.index + match[1].length).trimEnd();
+  if (!balanced(before)) return [block];
+  const action: RichBlock = { kind: "callout", tone: "note", action: true, word: match[2], text: match[3] };
+  return before ? [{ kind: block.kind === "question" ? "p" : block.kind, text: before }, action] : [action];
+}
+
 /** An answer as elements. Whatever goes wrong in here, the text still reads as text. */
 export function answerBlocks(text: string): RichBlock[] {
   try {
-    return build(text);
+    return build(text).flatMap(handoff);
   } catch {
     return [{ kind: "p", text }];
   }

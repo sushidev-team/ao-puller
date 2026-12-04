@@ -1,8 +1,6 @@
-// State and pure helpers for the session preview pane: the session's dev server
-// framed through internal/preview's loopback proxy, with an element picker.
-// The picker script lives in the framed page and talks to the pane by
-// postMessage (internal/preview/picker.js); everything it says is untrusted
-// page text, so it is only ever shown, clipped, or sent as quoted evidence.
+// State and pure helpers for the session preview pane. Both the native page
+// and the iframe fallback use internal/preview/picker.js. Picked text is
+// displayed or sent to the agent as quoted evidence.
 
 export type ViewportId = "mobile" | "tablet" | "desktop";
 
